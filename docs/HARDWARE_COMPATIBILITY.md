@@ -6,7 +6,7 @@ A platform is listed as working only after a recorded test on it.
 
 | Platform | State | Evidence |
 |---|---|---|
-| QEMU 11.2.0, `q35`, UEFI (edk2), x86-64 | Boots | [M01 snapshot](SNAPSHOTS/M01_BOOT/README.md) |
+| QEMU 11.2.0, `q35`, UEFI (edk2), x86-64 | Boots | [M02 snapshot](SNAPSHOTS/M02_KERNEL/README.md) |
 | Any physical PC | **Never tested** | None |
 | ARM64 | Not started (M7) | None |
 | RISC-V | Not started | None |
@@ -17,6 +17,7 @@ A platform is listed as working only after a recorded test on it.
 | Device | State |
 |---|---|
 | COM1 serial port (16550) | Output only, in QEMU |
+| Local APIC timer, x2APIC and memory-mapped | Working, in QEMU |
 | UEFI linear framebuffer | Text output only, in QEMU |
 | Keyboard, mouse, touch | None |
 | Storage, USB, PCI enumeration | None |
@@ -26,6 +27,7 @@ A platform is listed as working only after a recorded test on it.
 
 ## Requirements
 
+- A local APIC, and the legacy PC timer for calibration
 - x86-64 processor with no-execute support, running four-level paging
 - UEFI firmware, with Secure Boot off because the loader is not signed
 - A 32-bit RGB or BGR framebuffer, or a serial port, to see any output

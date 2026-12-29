@@ -32,6 +32,7 @@ sudo apt-get install qemu-system-x86 ovmf
 | `python tools/ynot.py run` | Builds and boots it in a QEMU window, with the kernel log in the terminal |
 | `python tools/ynot.py check` | Formatting, lints and unit tests |
 | `python tools/ynot.py boot-test` | Boot and fault-injection tests, with logs in `build/boot-tests/` |
+| `python tools/ynot.py boot-test --only TEXT` | Only the boot tests whose name contains `TEXT` |
 | `python tools/ynot.py repro` | Builds twice in different directories and compares the results |
 | `python tools/ynot.py snapshot FOLDER` | Captures a real screenshot, serial log and metadata |
 | `python tools/ynot.py ci` | `check`, `repro` and `boot-test` |
@@ -45,7 +46,8 @@ Set by `\YNOT\CMDLINE.TXT` in the image. A normal build leaves it empty.
 | Option | Effect |
 |---|---|
 | `exit=qemu` | Reports the result through QEMU's debug-exit device. Never use it on real hardware |
-| `fault=NAME` | Triggers a deliberate fault. Exists only in `fault-injection` builds |
+| `fault=NAME` | Triggers a deliberate fault. Works only in `fault-injection` builds |
+| `stress=memory` | Overwrites every free frame. Works only in `fault-injection` builds |
 
 ## Troubleshooting
 

@@ -64,6 +64,47 @@ control_register!(read_cr2, write_cr2, "cr2");
 control_register!(read_cr3, write_cr3, "cr3");
 control_register!(read_cr4, write_cr4, "cr4");
 
+/// Discards the cached translation for one page.
+pub fn flush_page(virt: u64) {
+    // SAFETY: only affects the translation cache, never memory contents.
+    unsafe { asm!("invlpg [{}]", in(reg) virt, options(nostack, preserves_flags)) }
+}
+
+pub fn read_msr(register: u32) -> u64 {
+    let (low, high): (u32, u32);
+    // SAFETY: callers name registers that exist on this processor; an unknown
+    // one raises a reported fault rather than undefined behaviour.
+    unsafe {
+        asm!("rdmsr", in("ecx") register, out("eax") low, out("edx") high,
+            options(nomem, nostack, preserves_flags));
+    }
+    (high as u64) << 32 | low as u64
+}
+
+/// # Safety
+/// The write must not change how the processor accesses memory in a way that
+/// breaks running code.
+pub unsafe fn write_msr(register: u32, value: u64) {
+    // SAFETY: guaranteed by the caller.
+    unsafe {
+        asm!("wrmsr", in("ecx") register, in("eax") value as u32, in("edx") (value >> 32) as u32,
+            options(nostack, preserves_flags));
+    }
+}
+
+/// # Safety
+/// Exception and interrupt handling must be initialised.
+pub unsafe fn enable_interrupts() {
+    // SAFETY: guaranteed by the caller.
+    unsafe { asm!("sti", options(nostack)) }
+}
+
+/// Sleeps until the next interrupt has been handled. Interrupts must be on.
+pub fn wait_for_interrupt() {
+    // SAFETY: only pauses this processor.
+    unsafe { asm!("hlt", options(nostack, preserves_flags)) }
+}
+
 /// Returns EAX, EBX, ECX, EDX.
 fn cpuid(leaf: u32) -> [u32; 4] {
     let (a, b, c, d);
@@ -104,6 +145,8 @@ pub struct Processor {
     leaf7_ebx: u32,
     leaf7_ecx: u32,
     hypervisor: bool,
+    pub has_apic: bool,
+    pub has_x2apic: bool,
 }
 
 const SMEP: u32 = 1 << 7;
@@ -113,7 +156,7 @@ const UMIP: u32 = 1 << 2;
 impl Processor {
     pub fn identify() -> Self {
         let [max_leaf, b, c, d] = cpuid(0);
-        let [signature, _, features, _] = cpuid(1);
+        let [signature, _, features, features_edx] = cpuid(1);
         let leaf7 = if max_leaf >= 7 { cpuid(7) } else { [0; 4] };
         let has_brand = cpuid(0x8000_0000)[0] >= 0x8000_0004;
         let brand = (0x8000_0002..=0x8000_0004)
@@ -126,6 +169,8 @@ impl Processor {
             leaf7_ebx: leaf7[1],
             leaf7_ecx: leaf7[2],
             hypervisor: features & 1 << 31 != 0,
+            has_apic: features_edx & 1 << 9 != 0,
+            has_x2apic: features & 1 << 21 != 0,
         }
     }
 

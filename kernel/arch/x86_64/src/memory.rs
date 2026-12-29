@@ -35,6 +35,48 @@ pub struct Summary {
     pub top: u64,
 }
 
+pub fn allocate_frame() -> Option<Frame> {
+    FRAMES.lock().as_mut()?.allocate()
+}
+
+pub fn free_frame(frame: Frame) -> Result<(), FreeError> {
+    match FRAMES.lock().as_mut() {
+        Some(allocator) => allocator.free(frame),
+        None => Err(FreeError::NotManaged),
+    }
+}
+
+pub fn stats() -> Stats {
+    let empty = Stats {
+        managed: 0,
+        free: 0,
+    };
+    FRAMES.lock().as_ref().map_or(empty, FrameAllocator::stats)
+}
+
+/// Gives the allocator the memory that held the loader, the kernel file and the
+/// hand-off data. Returns the number of frames gained.
+///
+/// # Safety
+/// `info` and `regions` must be copies of the loader's data. The page tables
+/// must have been relocated, and nothing may refer to loader memory any more.
+pub unsafe fn reclaim_loader(info: &BootInfo, regions: &[MemoryRegion]) -> usize {
+    let mut guard = FRAMES.lock();
+    let Some(allocator) = guard.as_mut() else {
+        return 0;
+    };
+    let before = allocator.stats().managed;
+    let kernel = info.kernel_phys_base..info.kernel_phys_base + info.kernel_phys_size;
+    for region in regions.iter().filter(|r| r.kind == MemoryKind::LOADER) {
+        let start = region.start.max(LOW_MEMORY_END);
+        let end = region.end().min(info.direct_map_size);
+        // Everything before the kernel image, then everything after it.
+        allocator.add_range(start, end.min(kernel.start));
+        allocator.add_range(start.max(kernel.end), end);
+    }
+    allocator.stats().managed - before
+}
+
 /// Unmaps the lower half of the address space, which the loader needed only to
 /// switch page tables. After this, null-pointer accesses fault.
 ///
@@ -71,7 +113,10 @@ pub unsafe fn init(info: &BootInfo, regions: &[MemoryRegion]) -> Result<Summary,
         .map(|(_, end)| end)
         .max()
         .ok_or(MemoryError::NoUsableMemory)?;
-    let frames = (top / FRAME_SIZE) as usize;
+    // Loader memory is added later, so it must fit in the bitmaps too.
+    let loader = regions.iter().filter(|r| r.kind == MemoryKind::LOADER);
+    let tracked = loader.map(|r| r.end().min(info.direct_map_size)).max();
+    let frames = (top.max(tracked.unwrap_or(0)) / FRAME_SIZE) as usize;
     let words = FrameAllocator::storage_words(frames);
     let bytes = (words * size_of::<u64>()) as u64;
     let (home, _) = usable()

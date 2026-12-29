@@ -177,17 +177,28 @@ FAULTS = {
     "write-text": [PAGE_FAULT, "write at 0xffffffff8", "protection violation"],
     "execute-stack": [PAGE_FAULT, "instruction fetch at 0xffffffff8", "protection violation"],
     "execute-direct-map": [PAGE_FAULT, "instruction fetch at 0xffff8", "protection violation"],
+    "execute-heap": [PAGE_FAULT, "instruction fetch at 0xffffd", "protection violation"],
+    "write-kernel-alias": [PAGE_FAULT, "write at 0xffff8", "page not mapped"],
+    "write-after-protect": [PAGE_FAULT, "write at 0xffffe", "protection violation"],
+    "read-after-unmap": [PAGE_FAULT, "read at 0xffffe", "page not mapped"],
+    "heap-double-free": ["KERNEL PANIC", "kernel heap: DoubleFree"],
+    "heap-corruption": ["KERNEL PANIC", "kernel heap: Corrupted"],
+    "unexpected-interrupt": ["FATAL EXCEPTION 128 (unexpected interrupt)"],
     "stack-overflow": ["FATAL EXCEPTION 8 (double fault)"],
 }
 HEALTHY = [
     "exception handling self-test passed",
     "lower half unmapped",
     "frame self-test passed",
+    "page-table self-test passed",
+    "heap self-test passed",
+    "from the loader",
+    "interrupt self-test passed",
     READY,
 ]
 
 
-def boot_tests(repeat: int) -> None:
+def boot_tests(repeat: int, only: str = "") -> None:
     loader, kernel = build(ROOT / "target")
     # A separate directory, so that a fault-injection kernel can never be
     # mistaken for, or packaged as, the release one.
@@ -199,13 +210,19 @@ def boot_tests(repeat: int) -> None:
 
     def case(name, kernel_bytes, cmdline, status, expected, cpu="qemu64", memory="256M",
              machine="q35", until=None):
-        cases.append((name, make_image(loader, kernel_bytes, cmdline), cpu, memory, machine,
-                      status, expected, until))
+        cases.append((name, kernel_bytes, cmdline, cpu, memory, machine, status, expected,
+                      until))
 
     for i in range(repeat):
         case(f"boot {i + 1}/{repeat}", kernel, "exit=qemu", EXIT_SUCCESS, HEALTHY)
     case("boot, all CPU features", kernel, "exit=qemu", EXIT_SUCCESS,
-         HEALTHY + ["smep on, smap on, umip on"], cpu="max")
+         HEALTHY + ["smep on, smap on, umip on", "x2APIC timer"], cpu="max")
+    case("boot, memory-mapped APIC", kernel, "exit=qemu", EXIT_SUCCESS,
+         HEALTHY + ["xAPIC timer"], cpu="qemu64,-x2apic")
+    case("release kernel ignores fault requests", kernel, "exit=qemu fault=panic", EXIT_SUCCESS,
+         HEALTHY + ["ignoring fault=panic"])
+    case("every free frame overwritten", faulty, "exit=qemu stress=memory", EXIT_SUCCESS,
+         HEALTHY + ["stress test passed"])
     # 256 MiB of the 512 MiB is placed above the 4 GiB boundary.
     case("boot, RAM above 4 GiB", kernel, "exit=qemu", EXIT_SUCCESS,
          HEALTHY + ["highest usable address 0x110000000"], memory="512M",
@@ -218,12 +235,18 @@ def boot_tests(repeat: int) -> None:
     case("loader refuses non-kernel file", b"not a kernel" * 100, "", None, [refused],
          until=refused)
 
+    cases = [c for c in cases if only in c[0]]
+    if not cases:
+        raise ToolError(f"no boot test name contains {only!r}")
+
     logs = BUILD / "boot-tests"
     shutil.rmtree(logs, ignore_errors=True)
     logs.mkdir(parents=True)
     results = []
-    for name, image, cpu, memory, machine, wanted, expected, until in cases:
+    for name, kernel_bytes, cmdline, cpu, memory, machine, wanted, expected, until in cases:
         started = time.monotonic()
+        # Images are 64 MiB each, so only one exists at a time.
+        image = make_image(loader, kernel_bytes, cmdline)
         status, output = boot(image, cpu, memory, machine, until)
         missing = [text for text in expected if text not in output]
         passed = status == wanted and not missing and "NOT STOPPED" not in output
@@ -239,7 +262,7 @@ def boot_tests(repeat: int) -> None:
             print(f"      status {status}, expected {wanted}; missing {missing}\n"
                   f"      log: build/boot-tests/{log}")
 
-    report = {**build_identity(loader, kernel), "results": results}
+    report = {**build_identity(loader, kernel), "only": only or None, "results": results}
     (BUILD / "boot-tests.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     failed = sum(not r["passed"] for r in results)
     print(f"{len(results) - failed} of {len(results)} boot tests passed")
@@ -294,6 +317,8 @@ class Monitor:
 def snapshot(folder: Path) -> None:
     """Boots the release image and captures its real screen and serial log."""
     image, loader, kernel = release_image()
+    # Taken before the evidence itself makes the working tree look modified.
+    details = {**build_identity(loader, kernel), "cpu": "max", "memory": "256M"}
     folder.mkdir(parents=True, exist_ok=True)
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -320,7 +345,6 @@ def snapshot(folder: Path) -> None:
         log = read_serial(serial)
     (folder / "serial.log").write_text(log[log.index("ynot-loader"):], encoding="utf-8",
                                        newline="\n")
-    details = {**build_identity(loader, kernel), "cpu": "max", "memory": "256M"}
     (folder / "metadata.json").write_text(json.dumps(details, indent=2) + "\n", encoding="utf-8",
                                           newline="\n")
     print(f"captured {folder}")
@@ -359,6 +383,7 @@ def main() -> None:
     commands.add_parser("check", help="formatting, lints and unit tests")
     tests = commands.add_parser("boot-test", help="boot and fault-injection tests in QEMU")
     tests.add_argument("--repeat", type=int, default=3, help="number of plain boots (default 3)")
+    tests.add_argument("--only", default="", help="run only tests whose name contains this text")
     capture = commands.add_parser("snapshot", help="capture a real screenshot and serial log")
     capture.add_argument("folder", type=Path)
     commands.add_parser("repro", help="verify that builds are reproducible")
@@ -374,7 +399,7 @@ def main() -> None:
     elif args.command == "check":
         check()
     elif args.command == "boot-test":
-        boot_tests(args.repeat)
+        boot_tests(args.repeat, args.only)
     elif args.command == "snapshot":
         snapshot(args.folder)
     elif args.command == "repro":

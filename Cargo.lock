@@ -16,6 +16,7 @@ version = "0.1.0"
 dependencies = [
  "ynot-boot-protocol",
  "ynot-kernel-core",
+ "ynot-x86-paging",
 ]
 
 [[package]]
@@ -29,3 +30,7 @@ dependencies = [
  "ynot-boot-protocol",
  "ynot-elf",
 ]
+
+[[package]]
+name = "ynot-x86-paging"
+version = "0.1.0"

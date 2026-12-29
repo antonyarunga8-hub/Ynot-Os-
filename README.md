@@ -2,9 +2,9 @@
 
 An independent operating system with its own boot loader and its own kernel. It is not a Linux distribution, an Android fork or a desktop theme.
 
-**Status: early prototype.** The kernel boots in the QEMU emulator, handles processor exceptions, enforces memory protections and manages physical memory. It has no processes, drivers, filesystem, network or user interface yet, and it has never been run on physical hardware.
+**Status: early prototype.** The kernel boots in the QEMU emulator, handles exceptions and timer interrupts, manages its own page tables and has a protected heap. It has no processes, drivers, filesystem, network or user interface yet, and it has never been run on physical hardware.
 
-![Boot log of the Ynot OS kernel, captured from QEMU](docs/SNAPSHOTS/M01_BOOT/screen.png)
+![Boot log of the Ynot OS kernel, captured from QEMU](docs/SNAPSHOTS/M02_KERNEL/screen.png)
 
 ## Try it
 
@@ -25,7 +25,8 @@ python tools/ynot.py ci         # everything CI checks
 | `boot/protocol` | Versioned loader-to-kernel contract |
 | `boot/elf` | Strict kernel image parser |
 | `kernel/core` | Portable kernel logic, tested on the host |
-| `kernel/arch/x86_64` | x86-64 kernel: entry, exceptions, memory, devices |
+| `kernel/arch/x86_64` | x86-64 kernel: entry, exceptions, memory, timer, devices |
+| `kernel/arch/x86_64/paging` | Page-table logic, tested on the host |
 | `tools` | Build, image, emulator and test tooling (Python standard library only) |
 | `docs` | Architecture, decisions and evidence |
 
