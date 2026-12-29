@@ -1,0 +1,13 @@
+{
+  "captured": "2026-12-29T18:40:07+00:00",
+  "commit": "0e4a1648c8724b610a368d394b3c60991b0765c5",
+  "loader_sha256": "8c1fae27d0b1f6a4db53498524c440292d4c963259043e6630c09aa589717e6f",
+  "kernel_sha256": "893d2c94771fd632d1919abaa67fa22c1743f1def7e8f12266be0c192fd3a126",
+  "programs_sha256": "6c941af9d47e239f12da06e7d5a08f56dbe83ab07c9d4dbc0daf8ca5de559d0e",
+  "configuration": "release",
+  "target": "x86-64 UEFI",
+  "emulator": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+  "host": "Windows",
+  "cpu": "max",
+  "memory": "256M"
+}
