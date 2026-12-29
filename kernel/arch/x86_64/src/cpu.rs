@@ -92,6 +92,19 @@ pub unsafe fn write_msr(register: u32, value: u64) {
     }
 }
 
+pub fn disable_interrupts() {
+    // SAFETY: masking interrupts cannot violate memory safety. Not `nomem`, so
+    // that memory accesses are not moved out of the masked section.
+    unsafe { asm!("cli", options(nostack)) }
+}
+
+pub fn interrupts_enabled() -> bool {
+    let flags: u64;
+    // SAFETY: copies the flags register through the stack.
+    unsafe { asm!("pushfq", "pop {}", out(reg) flags, options(nomem, preserves_flags)) }
+    flags & 1 << 9 != 0
+}
+
 /// # Safety
 /// Exception and interrupt handling must be initialised.
 pub unsafe fn enable_interrupts() {

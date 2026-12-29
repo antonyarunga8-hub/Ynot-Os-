@@ -190,6 +190,9 @@ FAULTS = {
     "read-after-unmap": [PAGE_FAULT, "read at 0xffffe", "page not mapped"],
     "heap-double-free": ["KERNEL PANIC", "kernel heap: DoubleFree"],
     "heap-corruption": ["KERNEL PANIC", "kernel heap: Corrupted"],
+    "thread-stack-overflow": ["FATAL EXCEPTION 8 (double fault)", "in thread 'victim'"],
+    "thread-panic": ["KERNEL PANIC", "in thread 'victim'"],
+    "block-with-lock": ["KERNEL PANIC", "blocking while holding a lock"],
     "unexpected-interrupt": ["FATAL EXCEPTION 128 (unexpected interrupt)"],
     "stack-overflow": ["FATAL EXCEPTION 8 (double fault)"],
 }
@@ -201,13 +204,18 @@ HEALTHY = [
     "heap self-test passed",
     "from the loader",
     "interrupt self-test passed",
+    "scheduler self-test passed",
     READY,
 ]
 
 
-def boot_tests(repeat: int, only: str = "") -> None:
+def boot_tests(repeat: int, only: str = "", clean: tuple[bytes, bytes] | None = None) -> None:
+    """`clean` is the loader and kernel from an empty directory, if known."""
     require_qemu(9)  # the first version that emulates x2APIC
     loader, kernel = build(ROOT / "target")
+    if clean and clean != (loader, kernel):
+        # Cargo compares timestamps, so restoring an old file can fool it.
+        raise ToolError("target/ holds a stale build: delete it and run again")
     # A separate directory, so that a fault-injection kernel can never be
     # mistaken for, or packaged as, the release one.
     _, faulty = build(ROOT / "target" / "fault-injection", faults=True)
@@ -231,6 +239,8 @@ def boot_tests(repeat: int, only: str = "") -> None:
          HEALTHY + ["ignoring fault=panic"])
     case("every free frame overwritten", faulty, "exit=qemu stress=memory", EXIT_SUCCESS,
          HEALTHY + ["stress test passed"])
+    case("hundreds of short-lived threads", faulty, "exit=qemu stress=threads", EXIT_SUCCESS,
+         HEALTHY + ["stress test passed (400 threads)"])
     # 256 MiB of the 512 MiB is placed above the 4 GiB boundary.
     case("boot, RAM above 4 GiB", kernel, "exit=qemu", EXIT_SUCCESS,
          HEALTHY + ["highest usable address 0x110000000"], memory="512M",
@@ -375,16 +385,21 @@ def check() -> None:
     run_cargo("test", "--locked")
 
 
-def reproducible() -> None:
-    """Builds twice from separate, empty directories and compares the images."""
+def reproducible() -> tuple[bytes, bytes]:
+    """Builds twice from separate, empty directories and compares the images.
+
+    Returns the loader and kernel.
+    """
     digests = []
     for attempt in ("first", "second-with-a-longer-path"):
         with tempfile.TemporaryDirectory(prefix=f"ynot-{attempt}-") as folder:
-            image = make_image(*build(Path(folder)), "")
+            binaries = build(Path(folder))
+            image = make_image(*binaries, "")
             digests.append(hashlib.sha256(image).hexdigest())
     if digests[0] != digests[1]:
         raise ToolError(f"builds differ: {digests[0]} and {digests[1]}")
     print(f"reproducible: image sha256 {digests[0]}")
+    return binaries
 
 
 def main() -> None:
@@ -418,8 +433,7 @@ def main() -> None:
         reproducible()
     elif args.command == "ci":
         check()
-        reproducible()
-        boot_tests(3)
+        boot_tests(3, clean=reproducible())
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ Only the lower layers exist today. The right-hand column is the honest state of 
 | Experience | Desktop, tablet and mobile shells, accessibility | Not started (M5, M7) |
 | Application platform | Runtime, SDK, packages, permissions | Not started (M6) |
 | System services | Files, network, audio, display, input, power, identity | Not started (M4) |
-| Kernel | Memory, scheduling, processes, IPC, drivers | Boot, exceptions, memory management and a timer |
+| Kernel | Memory, scheduling, processes, IPC, drivers | Boot, exceptions, memory management, timer and kernel threads |
 | Architecture layer | CPU-specific entry, paging, interrupts | x86-64 only |
 | Boot loader | Load, map and enter the kernel | Working on UEFI |
 
@@ -41,4 +41,4 @@ A modular monolithic kernel, as set out in [ADR 0001](DECISIONS/0001-modular-mon
 7. It moves the page tables into its own memory, removes the writable alias of its image, then tests paging and the heap.
 8. It copies what it needs from the loader and reclaims the rest.
 9. It calibrates the timer, enables interrupts and checks that ticks arrive.
-10. It idles, because there is no scheduler yet.
+10. It starts the scheduler, tests it, and idles, because there are no programs to run yet.
