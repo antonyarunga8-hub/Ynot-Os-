@@ -8,7 +8,10 @@ use core::cell::UnsafeCell;
 
 pub const KERNEL_CODE: u16 = 0x08;
 const KERNEL_DATA: u16 = 0x10;
-const TSS: u16 = 0x18;
+/// The low two bits request privilege level 3.
+pub const USER_DATA: u16 = 0x18 | 3;
+pub const USER_CODE: u16 = 0x20 | 3;
+const TSS: u16 = 0x28;
 
 /// Interrupt stack table slots, as numbered in IDT entries.
 pub const IST_DOUBLE_FAULT: u8 = 1;
@@ -42,11 +45,11 @@ const _: () = assert!(size_of::<TaskState>() == 104);
 
 struct Tables {
     tss: UnsafeCell<TaskState>,
-    gdt: UnsafeCell<[u64; 5]>,
+    gdt: UnsafeCell<[u64; 7]>,
 }
 
-// SAFETY: written once by `init` on the boot processor, then read only by
-// hardware.
+// SAFETY: written by `init` on the boot processor, then read only by hardware.
+// `set_kernel_stack` changes one field with interrupts masked.
 unsafe impl Sync for Tables {}
 
 static TABLES: Tables = Tables {
@@ -63,6 +66,8 @@ static TABLES: Tables = Tables {
         0,
         0x00AF_9A00_0000_FFFF, // ring 0 code, 64-bit
         0x00CF_9200_0000_FFFF, // ring 0 data
+        0x00CF_F200_0000_FFFF, // ring 3 data
+        0x00AF_FA00_0000_FFFF, // ring 3 code, 64-bit
         0,                     // TSS, low half
         0,                     // TSS, high half
     ]),
@@ -92,14 +97,14 @@ pub unsafe fn init() {
             *slot = stack.0.get() as u64 + FAULT_STACK_SIZE as u64;
         }
         (*tss).interrupt_stacks = stacks;
-        (*gdt)[3] = limit
+        (*gdt)[5] = limit
             | (address & 0xFF_FFFF) << 16
             | 0x89 << 40 // present, available 64-bit TSS
             | (address >> 24 & 0xFF) << 56;
-        (*gdt)[4] = address >> 32;
+        (*gdt)[6] = address >> 32;
 
         let pointer = TablePointer {
-            limit: size_of::<[u64; 5]>() as u16 - 1,
+            limit: size_of::<[u64; 7]>() as u16 - 1,
             base: gdt as u64,
         };
         asm!(
@@ -122,5 +127,20 @@ pub unsafe fn init() {
             tss = in(reg) TSS as u64,
             scratch = out(reg) _,
         );
+    }
+}
+
+/// Sets the stack that the processor switches to when it leaves user mode.
+///
+/// # Safety
+/// `top` must be the top of the stack of the thread about to run. Interrupts
+/// must be masked.
+pub unsafe fn set_kernel_stack(top: u64) {
+    // SAFETY: exclusive, because interrupts are masked and there is one
+    // processor. The structure is packed, so the field may be misaligned.
+    unsafe {
+        (&raw mut (*TABLES.tss.get()).privilege_stacks)
+            .cast::<u64>()
+            .write_unaligned(top);
     }
 }

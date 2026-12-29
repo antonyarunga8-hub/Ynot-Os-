@@ -98,11 +98,29 @@ pub fn disable_interrupts() {
     unsafe { asm!("cli", options(nostack)) }
 }
 
-pub fn interrupts_enabled() -> bool {
+/// Alignment check, which also suspends SMAP.
+pub const FLAG_AC: u64 = 1 << 18;
+const FLAG_INTERRUPTS: u64 = 1 << 9;
+
+pub fn flags() -> u64 {
     let flags: u64;
     // SAFETY: copies the flags register through the stack.
     unsafe { asm!("pushfq", "pop {}", out(reg) flags, options(nomem, preserves_flags)) }
-    flags & 1 << 9 != 0
+    flags
+}
+
+pub fn interrupts_enabled() -> bool {
+    flags() & FLAG_INTERRUPTS != 0
+}
+
+/// Clears the segment registers that programs can change, so that a value set
+/// by one never reaches another.
+pub fn clear_data_segments() {
+    // SAFETY: 64-bit code does not use these, and null selectors are valid.
+    unsafe {
+        asm!("mov ds, {0:x}", "mov es, {0:x}", "mov fs, {0:x}", "mov gs, {0:x}",
+            in(reg) 0u64, options(nostack, preserves_flags));
+    }
 }
 
 /// # Safety
@@ -204,11 +222,18 @@ impl Processor {
                 cr4 |= 1 << bit;
             }
         }
-        // SAFETY: CR0.WP makes read-only mappings bind the kernel too. The CR4
-        // bits were reported as supported and only restrict access to user
-        // pages, of which there are none.
+        // The kernel does not save this state when it switches programs, so they
+        // must not be able to use it: segment base instructions, performance
+        // counters, SSE, AVX and protection keys. Firmware may have enabled any.
+        cr4 &= !(1 << 16 | 1 << 8 | 1 << 9 | 1 << 10 | 1 << 18 | 1 << 22);
+        // Write protection makes read-only mappings bind the kernel too.
+        // Emulation makes x87 and MMX instructions fault.
+        let cr0 = read_cr0() & !(1 << 3) | 1 << 16 | 1 << 2;
+        // SAFETY: the CR4 bits set were reported as supported and only restrict
+        // access to program memory. The kernel uses none of what is disabled:
+        // it is compiled without floating point and vector instructions.
         unsafe {
-            write_cr0(read_cr0() | 1 << 16);
+            write_cr0(cr0);
             write_cr4(cr4);
         }
         protections

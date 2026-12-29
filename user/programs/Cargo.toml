@@ -1,0 +1,13 @@
+[package]
+name = "ynot-programs"
+description = "Programs that run on Ynot OS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+ynot-user.workspace = true
+
+[lints]
+workspace = true

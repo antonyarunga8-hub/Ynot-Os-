@@ -4,6 +4,7 @@ The same input files always give the same bytes: identifiers and timestamps are
 fixed, and nothing from the host leaks in.
 """
 
+import re
 import struct
 import uuid
 import zlib
@@ -127,3 +128,17 @@ def build_image(tree: dict) -> bytes:
     put(last, _gpt_header(last, 1, last - 32, entries))
     assert len(image) == IMAGE_SECTORS * SECTOR
     return bytes(image)
+
+
+def build_archive(programs: dict[str, bytes]) -> bytes:
+    """Packs programs for the kernel. Read by kernel/core/src/archive.rs."""
+    header = struct.pack("<8sII", b"YNOTPROG", 1, len(programs))
+    offset = len(header) + 24 * len(programs)
+    entries, files = b"", b""
+    for name, data in sorted(programs.items()):
+        encoded = name.encode("ascii")
+        if not re.fullmatch(rb"[a-z0-9-]{1,16}", encoded):
+            raise ValueError(f"bad program name {name!r}")
+        entries += struct.pack("<16sII", encoded, offset + len(files), len(data))
+        files += data
+    return header + entries + files

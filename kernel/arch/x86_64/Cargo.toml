@@ -11,7 +11,9 @@ publish.workspace = true
 fault-injection = []
 
 [dependencies]
+ynot-abi.workspace = true
 ynot-boot-protocol.workspace = true
+ynot-elf.workspace = true
 ynot-kernel-core.workspace = true
 ynot-x86-paging.workspace = true
 

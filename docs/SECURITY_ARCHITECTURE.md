@@ -19,16 +19,36 @@ Each of these is proved by a boot test that attempts the violation and checks th
 | Stack overflow hits a guard page | `stack-overflow`, `thread-stack-overflow` |
 | Malformed kernel images are refused | two loader tests, plus unit tests |
 
-SMEP, SMAP and UMIP are switched on where the processor has them. The tests confirm that they are on, but nothing can exercise them until user mode exists.
+### Isolation of programs
+
+A test image replaces `init` with a program that starts a hostile one 28 times, each time with a different attack, against the unmodified release kernel. It runs with and without SMEP, SMAP and UMIP.
+
+| A program cannot | Attacks |
+|---|---|
+| Read, write or execute kernel memory | `read-kernel`, `read-direct-map`, `write-kernel`, `execute-kernel` |
+| Change its own code or execute its data | `write-code`, `write-constant`, `execute-stack`, `execute-data` |
+| Run past its stack or use a null pointer | `stack-overflow`, `above-stack`, `read-null` |
+| Use privileged instructions, I/O ports or kernel interrupts | `halt`, `mask-interrupts`, `port-io`, `read-cr3`, `write-msr`, `load-tables`, `fake-timer` |
+| Use processor state that the kernel does not save | `vector-registers`, `x87` |
+| Bring down the kernel by crashing | `divide`, `invalid-opcode`, `breakpoint`, `single-step` |
+| Make the kernel read or write the wrong memory, or use a handle it does not hold | `system-calls`: 29 calls with bad arguments |
+| Weaken the kernel through its flags or stack pointer | `alignment-flag`, `wild-stack` |
+| Use up handles or processes without limit | `handles`, and starting programs until refused |
+| Keep the processor for itself | `spin`, which runs for the whole test |
+| See or change another program's memory or registers | `memory`, `registers` |
+| Imitate the kernel in the log | `forge-log` |
+
+SMEP and SMAP are a second line of defence for mistakes in the kernel. The tests confirm that they are on, but no test makes the kernel misuse program memory on purpose.
 
 ## What is not enforced
 
 - **No verified boot.** Anyone who can write to the boot partition can replace the kernel or its command line. The parser checks that a kernel is well formed, not that it is authentic.
-- No user mode, and so no process isolation, permissions or sandbox.
-- No address-space layout randomisation. The kernel address is fixed.
+- No permissions beyond handles, no users, and no resource accounting apart from fixed limits. A program can use as much processor time as the scheduler gives it.
+- `SGDT` and similar instructions reveal kernel addresses to programs on processors without UMIP.
+- No address-space layout randomisation. The addresses of the kernel and of programs are fixed.
 - No stack canaries.
 - Heap checks catch accidents. They use a fixed key, so they would not stop an attacker who can already write to kernel memory.
-- No mitigations for speculative-execution attacks.
+- **No mitigations for speculative-execution attacks.** The kernel stays mapped while programs run, so on processors with flaws such as Meltdown a program could read all memory.
 - No IOMMU protection against malicious devices.
 - No encryption, user identity, secure update or audit log.
 

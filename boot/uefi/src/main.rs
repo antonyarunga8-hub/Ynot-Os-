@@ -24,6 +24,8 @@ use ynot_elf::{ElfError, Image};
 
 const KERNEL_PATH: &str = "\\YNOT\\KERNEL.ELF";
 const CMDLINE_PATH: &str = "\\YNOT\\CMDLINE.TXT";
+const PROGRAMS_PATH: &str = "\\YNOT\\PROGRAMS.BIN";
+const MAX_PROGRAMS_BYTES: u64 = 16 << 20;
 const MAX_KERNEL_BYTES: u64 = 64 << 20;
 const MAX_CMDLINE_BYTES: u64 = PAGE_SIZE;
 const MAP_PAGES: usize = 32;
@@ -357,10 +359,11 @@ fn prepare(firmware: &Firmware) -> Result<Handoff, BootError> {
     let root = firmware.open_volume()?;
     let kernel_file = firmware.read_file(root, KERNEL_PATH, MAX_KERNEL_BYTES)?;
     let cmdline = firmware.read_file(root, CMDLINE_PATH, MAX_CMDLINE_BYTES)?;
+    let programs = firmware.read_file(root, PROGRAMS_PATH, MAX_PROGRAMS_BYTES)?;
     // SAFETY: `read_file` initialised exactly this many bytes, and nothing
     // writes to them again.
     let file = unsafe { slice::from_raw_parts(kernel_file.phys as *const u8, kernel_file.len) };
-    let image = Image::parse(file, KERNEL_BASE).map_err(BootError::KernelImage)?;
+    let image = Image::parse(file, KERNEL_BASE..u64::MAX).map_err(BootError::KernelImage)?;
 
     let map = firmware.allocate_zeroed(MAP_PAGES)?;
     let ram_end = firmware
@@ -419,6 +422,8 @@ fn prepare(firmware: &Firmware) -> Result<Handoff, BootError> {
             regions_len: 0,
             cmdline_phys: cmdline.phys,
             cmdline_len: cmdline.len as u64,
+            programs_phys: programs.phys,
+            programs_len: programs.len as u64,
             rsdp_phys: firmware.rsdp(),
             framebuffer,
         });

@@ -3,6 +3,10 @@
 version = 4
 
 [[package]]
+name = "ynot-abi"
+version = "0.1.0"
+
+[[package]]
 name = "ynot-boot-protocol"
 version = "0.1.0"
 
@@ -14,7 +18,9 @@ version = "0.1.0"
 name = "ynot-kernel"
 version = "0.1.0"
 dependencies = [
+ "ynot-abi",
  "ynot-boot-protocol",
+ "ynot-elf",
  "ynot-kernel-core",
  "ynot-x86-paging",
 ]
@@ -29,6 +35,20 @@ version = "0.1.0"
 dependencies = [
  "ynot-boot-protocol",
  "ynot-elf",
+]
+
+[[package]]
+name = "ynot-programs"
+version = "0.1.0"
+dependencies = [
+ "ynot-user",
+]
+
+[[package]]
+name = "ynot-user"
+version = "0.1.0"
+dependencies = [
+ "ynot-abi",
 ]
 
 [[package]]

@@ -17,8 +17,13 @@
 - Kernel threads with guarded stacks, and a preemptive round-robin scheduler with blocking, sleeping and joining.
 - Locks that are safe with preemption and with interrupts. Blocking while holding one is detected.
 - Fault reports name the thread that was running.
-- Architecture documentation and decision records 0001 to 0007.
+- Processes: programs that run in user mode, each in its own address space. One that faults is stopped without affecting anything else.
+- Eight system calls, a handle table for each process, and message channels between processes.
+- A program archive in the boot image (boot protocol version 2), and the first programs: `init` and `echo`.
+- A test image in which a hostile program attacks the release kernel.
+- Architecture documentation and decision records 0001 to 0008.
 
 ### Security
 
+- Programs cannot use vector, floating-point, protection-key or segment-base instructions, because the kernel does not save that state.
 - The kernel image is no longer reachable through the writable direct map.

@@ -6,6 +6,7 @@ configuration: everything it writes is under build/ and target/.
 """
 
 import argparse
+import dataclasses
 import hashlib
 import json
 import os
@@ -20,12 +21,13 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from image import build_image
+from image import build_archive, build_image
 
 ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "build"
 KERNEL_TARGET = "x86_64-unknown-none"
 LOADER_TARGET = "x86_64-unknown-uefi"
+PROGRAMS = ["init", "echo"]
 READY = "boot: boot sequence complete"
 EXIT_SUCCESS, EXIT_FAILURE = 33, 35  # see kernel/arch/x86_64/src/qemu.rs
 
@@ -92,30 +94,56 @@ def run_cargo(*args: str, target_dir: Path | None = None) -> None:
 
 # --- Building ---------------------------------------------------------------
 
-def build(target_dir: Path, faults: bool = False) -> tuple[bytes, bytes]:
-    """Returns the loader and kernel binaries."""
-    run_cargo("build", "--locked", "--release", "-p", "ynot-loader", "--target", LOADER_TARGET,
-              target_dir=target_dir)
+@dataclasses.dataclass(frozen=True)
+class Binaries:
+    loader: bytes
+    kernel: bytes
+    programs: dict[str, bytes]
+
+    def archive(self) -> bytes:
+        return build_archive({name: self.programs[name] for name in PROGRAMS})
+
+    def test_archive(self) -> bytes:
+        """`init` is replaced by a program that attacks the kernel."""
+        return build_archive({
+            "init": self.programs["isolation"],
+            "attack": self.programs["attack"],
+            "echo": self.programs["echo"],
+        })
+
+
+def build_kernel(target_dir: Path, faults: bool = False) -> bytes:
     features = ["--features", "fault-injection"] if faults else []
     run_cargo("build", "--locked", "--release", "-p", "ynot-kernel", "--target", KERNEL_TARGET,
               *features, target_dir=target_dir)
-    return ((target_dir / LOADER_TARGET / "release" / "ynot-loader.efi").read_bytes(),
-            (target_dir / KERNEL_TARGET / "release" / "ynot-kernel").read_bytes())
+    return (target_dir / KERNEL_TARGET / "release" / "ynot-kernel").read_bytes()
 
 
-def make_image(loader: bytes, kernel: bytes, cmdline: str) -> bytes:
+def build(target_dir: Path) -> Binaries:
+    run_cargo("build", "--locked", "--release", "-p", "ynot-loader", "--target", LOADER_TARGET,
+              target_dir=target_dir)
+    kernel = build_kernel(target_dir)
+    run_cargo("build", "--locked", "--release", "-p", "ynot-programs", "--target", KERNEL_TARGET,
+              target_dir=target_dir)
+    folder = target_dir / KERNEL_TARGET / "release"
+    return Binaries(
+        (target_dir / LOADER_TARGET / "release" / "ynot-loader.efi").read_bytes(), kernel,
+        {name: (folder / name).read_bytes() for name in [*PROGRAMS, "isolation", "attack"]})
+
+
+def make_image(loader: bytes, kernel: bytes, archive: bytes, cmdline: str) -> bytes:
     return build_image({
         "EFI": {"BOOT": {"BOOTX64.EFI": loader}},
-        "YNOT": {"KERNEL.ELF": kernel, "CMDLINE.TXT": cmdline.encode()},
+        "YNOT": {"KERNEL.ELF": kernel, "PROGRAMS.BIN": archive, "CMDLINE.TXT": cmdline.encode()},
     })
 
 
-def release_image() -> tuple[Path, bytes, bytes]:
-    loader, kernel = build(ROOT / "target")
+def release_image() -> tuple[Path, Binaries]:
+    binaries = build(ROOT / "target")
     BUILD.mkdir(exist_ok=True)
     path = BUILD / "ynot-os-x86_64.img"
-    path.write_bytes(make_image(loader, kernel, ""))
-    return path, loader, kernel
+    path.write_bytes(make_image(binaries.loader, binaries.kernel, binaries.archive(), ""))
+    return path, binaries
 
 
 # --- Running ----------------------------------------------------------------
@@ -205,28 +233,45 @@ HEALTHY = [
     "from the loader",
     "interrupt self-test passed",
     "scheduler self-test passed",
+    "[user ] init: echo service answered 3 messages",
+    "init finished",
     READY,
 ]
 
+ISOLATED = [
+    "'attack' caused exception 14 (page fault)",
+    "read at 0xffffffff80000000: protection violation",
+    "write at 0xffffffff80000000: protection violation",
+    "instruction fetch at 0xffffffff80000000: protection violation",
+    "'attack' caused exception 13 (general protection fault)",
+    # Control characters are replaced, so a program cannot forge a line.
+    "[user ] attack: line?[info ] boot: forged ?[2J",
+    "isolation test passed (28 attacks)",
+    "init finished",
+    READY,
+]
+FORBIDDEN = ["NOT STOPPED", "ISOLATION FAILED", "\n[info ] boot: forged"]
 
-def boot_tests(repeat: int, only: str = "", clean: tuple[bytes, bytes] | None = None) -> None:
-    """`clean` is the loader and kernel from an empty directory, if known."""
+
+def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> None:
+    """`clean` is what building in an empty directory gives, if known."""
     require_qemu(9)  # the first version that emulates x2APIC
-    loader, kernel = build(ROOT / "target")
-    if clean and clean != (loader, kernel):
+    binaries = build(ROOT / "target")
+    loader, kernel = binaries.loader, binaries.kernel
+    if clean and clean != binaries:
         # Cargo compares timestamps, so restoring an old file can fool it.
         raise ToolError("target/ holds a stale build: delete it and run again")
     # A separate directory, so that a fault-injection kernel can never be
     # mistaken for, or packaged as, the release one.
-    _, faulty = build(ROOT / "target" / "fault-injection", faults=True)
+    faulty = build_kernel(ROOT / "target" / "fault-injection", faults=True)
     if b"requested by the command line" in kernel:
         raise ToolError("fault injection is present in the release kernel")
 
     cases = []
 
     def case(name, kernel_bytes, cmdline, status, expected, cpu="qemu64", memory="256M",
-             machine="q35", until=None):
-        cases.append((name, kernel_bytes, cmdline, cpu, memory, machine, status, expected,
+             machine="q35", until=None, archive=binaries.archive()):
+        cases.append((name, kernel_bytes, archive, cmdline, cpu, memory, machine, status, expected,
                       until))
 
     for i in range(repeat):
@@ -241,6 +286,26 @@ def boot_tests(repeat: int, only: str = "", clean: tuple[bytes, bytes] | None = 
          HEALTHY + ["stress test passed"])
     case("hundreds of short-lived threads", faulty, "exit=qemu stress=threads", EXIT_SUCCESS,
          HEALTHY + ["stress test passed (400 threads)"])
+    case("programs started again and again", faulty, "exit=qemu stress=processes", EXIT_SUCCESS,
+         HEALTHY + ["stress test passed (20 runs)"])
+    # The release kernel, with hostile programs. With and without the processor
+    # features that separate the kernel's memory further.
+    for cpu in ("qemu64", "max"):
+        case(f"hostile programs, {cpu} processor", kernel, "exit=qemu", EXIT_SUCCESS,
+             ISOLATED, cpu=cpu, archive=binaries.test_archive())
+    for name, archive, reason in [
+        ("damaged archive", b"YNOTPROG" + b"\xff" * 64, "program archive rejected: BadVersion"),
+        ("missing init", build_archive({}), "init could not start: NotFound"),
+        ("damaged init", build_archive({"init": b"not a program"}),
+         "init could not start: BadProgram"),
+        # A valid ELF file, but for the kernel's part of the address space.
+        ("init in kernel memory", build_archive({"init": kernel}),
+         "init could not start: BadProgram"),
+        ("init that fails", build_archive({"init": binaries.programs["init"]}),
+         "init failed: Exited(3)"),
+    ]:
+        case(f"kernel reports {name}", kernel, "exit=qemu", EXIT_FAILURE,
+             ["KERNEL PANIC", reason, "system halted"], archive=archive)
     # 256 MiB of the 512 MiB is placed above the 4 GiB boundary.
     case("boot, RAM above 4 GiB", kernel, "exit=qemu", EXIT_SUCCESS,
          HEALTHY + ["highest usable address 0x110000000"], memory="512M",
@@ -261,13 +326,14 @@ def boot_tests(repeat: int, only: str = "", clean: tuple[bytes, bytes] | None = 
     shutil.rmtree(logs, ignore_errors=True)
     logs.mkdir(parents=True)
     results = []
-    for name, kernel_bytes, cmdline, cpu, memory, machine, wanted, expected, until in cases:
+    for (name, kernel_bytes, archive, cmdline, cpu, memory, machine, wanted, expected,
+         until) in cases:
         started = time.monotonic()
         # Images are 64 MiB each, so only one exists at a time.
-        image = make_image(loader, kernel_bytes, cmdline)
+        image = make_image(loader, kernel_bytes, archive, cmdline)
         status, output = boot(image, cpu, memory, machine, until)
         missing = [text for text in expected if text not in output]
-        passed = status == wanted and not missing and "NOT STOPPED" not in output
+        passed = status == wanted and not missing and not any(bad in output for bad in FORBIDDEN)
         seconds = round(time.monotonic() - started, 1)
         log = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") + ".log"
         (logs / log).write_text(output, encoding="utf-8")
@@ -284,7 +350,7 @@ def boot_tests(repeat: int, only: str = "", clean: tuple[bytes, bytes] | None = 
                 print(f"::error title=Boot test failed: {name}::status {status}, expected "
                       f"{wanted}; missing {missing}")
 
-    report = {**build_identity(loader, kernel), "only": only or None, "results": results}
+    report = {**build_identity(binaries), "only": only or None, "results": results}
     (BUILD / "boot-tests.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     failed = sum(not r["passed"] for r in results)
     print(f"{len(results) - failed} of {len(results)} boot tests passed")
@@ -299,15 +365,16 @@ def output_of(*command: str) -> str | None:
     return result.stdout.strip() if result.returncode == 0 else None
 
 
-def build_identity(loader: bytes, kernel: bytes) -> dict:
+def build_identity(binaries: Binaries) -> dict:
     commit = output_of("git", "rev-parse", "--verify", "HEAD")
     dirty = bool(output_of("git", "status", "--porcelain"))
     return {
         "captured": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "commit": f"{commit}{' plus uncommitted changes' if dirty else ''}" if commit
                   else "none (repository has no commits yet)",
-        "loader_sha256": hashlib.sha256(loader).hexdigest(),
-        "kernel_sha256": hashlib.sha256(kernel).hexdigest(),
+        "loader_sha256": hashlib.sha256(binaries.loader).hexdigest(),
+        "kernel_sha256": hashlib.sha256(binaries.kernel).hexdigest(),
+        "programs_sha256": hashlib.sha256(binaries.archive()).hexdigest(),
         "configuration": "release",
         "target": "x86-64 UEFI",
         "emulator": (output_of(qemu(), "--version") or "unknown").splitlines()[0],
@@ -338,9 +405,9 @@ class Monitor:
 
 def snapshot(folder: Path) -> None:
     """Boots the release image and captures its real screen and serial log."""
-    image, loader, kernel = release_image()
+    image, binaries = release_image()
     # Taken before the evidence itself makes the working tree look modified.
-    details = {**build_identity(loader, kernel), "cpu": "max", "memory": "256M"}
+    details = {**build_identity(binaries), "cpu": "max", "memory": "256M"}
     folder.mkdir(parents=True, exist_ok=True)
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -382,23 +449,24 @@ def check() -> None:
     run_cargo("clippy", "--locked", "-p", "ynot-kernel", "--target", KERNEL_TARGET, *strict)
     run_cargo("clippy", "--locked", "-p", "ynot-kernel", "--target", KERNEL_TARGET,
               "--features", "fault-injection", *strict)
+    run_cargo("clippy", "--locked", "-p", "ynot-programs", "-p", "ynot-user", "--target",
+              KERNEL_TARGET, *strict)
     run_cargo("test", "--locked")
 
 
-def reproducible() -> tuple[bytes, bytes]:
-    """Builds twice from separate, empty directories and compares the images.
-
-    Returns the loader and kernel.
-    """
+def reproducible() -> Binaries:
+    """Builds twice from separate, empty directories and compares the images."""
     digests = []
     for attempt in ("first", "second-with-a-longer-path"):
         with tempfile.TemporaryDirectory(prefix=f"ynot-{attempt}-") as folder:
             binaries = build(Path(folder))
-            image = make_image(*binaries, "")
+            # The test programs are not in the image, but must not vary either.
+            image = make_image(binaries.loader, binaries.kernel, binaries.archive(), "")
+            image += binaries.test_archive()
             digests.append(hashlib.sha256(image).hexdigest())
     if digests[0] != digests[1]:
         raise ToolError(f"builds differ: {digests[0]} and {digests[1]}")
-    print(f"reproducible: image sha256 {digests[0]}")
+    print(f"reproducible: image and test programs sha256 {digests[0]}")
     return binaries
 
 

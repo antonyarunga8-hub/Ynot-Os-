@@ -132,10 +132,12 @@ fn sleeping() -> Outcome {
     }
 }
 
-/// Waits for the reaper to release everything that has exited.
-fn settle(expected: usize) -> Outcome {
+/// Waits until only the permanent threads exist and the reaper has released
+/// everything else. Call this before measuring, too: a thread that finished
+/// earlier may not have been released yet.
+pub fn settle() -> Outcome {
     let deadline = interrupts::ticks() + 500;
-    while thread::count() != expected {
+    while thread::count() != thread::PERMANENT {
         if interrupts::ticks() > deadline {
             return Err("exited threads were not removed");
         }
@@ -147,17 +149,16 @@ fn settle(expected: usize) -> Outcome {
 }
 
 pub fn run() -> Outcome {
-    let threads = thread::count();
     preemption()?;
     registers()?;
     exclusion()?;
     sleeping()?;
-    settle(threads)?;
+    settle()?;
     // By now the page tables for the stacks exist, so another round must
     // return every frame it takes.
     let before = memory::stats();
     preemption()?;
-    settle(threads)?;
+    settle()?;
     if memory::stats() == before {
         Ok(())
     } else {
@@ -170,7 +171,7 @@ pub fn run() -> Outcome {
 pub fn stress() -> Result<u64, &'static str> {
     const WAVES: u64 = 10;
     const PER_WAVE: u64 = 40;
-    let threads = thread::count();
+    settle()?;
     let sum = Arc::new(KernelLock::new(0u64));
     for wave in 0..WAVES {
         let mut running = Vec::new();
@@ -192,7 +193,7 @@ pub fn stress() -> Result<u64, &'static str> {
         }
         running.into_iter().for_each(JoinHandle::join);
     }
-    settle(threads)?;
+    settle()?;
     heap::verify().map_err(|_| "the heap was damaged")?;
     let count = WAVES * PER_WAVE;
     if *sum.lock() == count * (count - 1) / 2 {
