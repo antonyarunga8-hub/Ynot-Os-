@@ -17,8 +17,4 @@ One operating system family with experiences suited to each kind of device, buil
 
 We write our own kernel. We still use open specifications (UEFI, ACPI, PCIe, USB), compilers and independently reviewed cryptographic implementations. We never invent cryptography.
 
-## What we do not promise
 
-- Android or Windows application compatibility. Either would be a separate research project.
-- That any Android phone can boot Ynot OS. Phones need device-by-device support.
-- Production readiness on a short timescale. This is a multi-year programme that will need more people.
