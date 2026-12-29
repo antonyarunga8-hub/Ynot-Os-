@@ -7,7 +7,7 @@
 | Rust | 1.101.0 | Pinned in `rust-toolchain.toml`. `rustup` installs it, and the bare-metal targets, automatically |
 | Host linker | Any | Only for host unit tests. On Windows, the Visual Studio C++ Build Tools |
 | Python | 3.10 or later | Standard library only |
-| QEMU | 11.2.0 tested | Must include the edk2 UEFI firmware |
+| QEMU | 9.0 or later | Earlier versions cannot emulate x2APIC, which a boot test needs. Must include the edk2 UEFI firmware |
 
 Windows:
 
@@ -16,7 +16,7 @@ winget install Rustlang.Rustup
 winget install SoftwareFreedomConservancy.QEMU
 ```
 
-Ubuntu, as used by CI:
+Ubuntu 26.04, as used by CI:
 
 ```sh
 sudo apt-get install qemu-system-x86 ovmf

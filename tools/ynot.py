@@ -53,6 +53,13 @@ def qemu() -> str:
     return find_program("qemu-system-x86_64", Path(r"C:\Program Files\qemu"))
 
 
+def require_qemu(major: int) -> None:
+    version = output_of(qemu(), "--version") or ""
+    found = re.search(r"version (\d+)", version)
+    if not found or int(found[1]) < major:
+        raise ToolError(f"QEMU {major}.0 or later is needed; found: {version or 'unknown'}")
+
+
 def firmware() -> Path:
     """UEFI firmware code.
 
@@ -199,6 +206,7 @@ HEALTHY = [
 
 
 def boot_tests(repeat: int, only: str = "") -> None:
+    require_qemu(9)  # the first version that emulates x2APIC
     loader, kernel = build(ROOT / "target")
     # A separate directory, so that a fault-injection kernel can never be
     # mistaken for, or packaged as, the release one.
@@ -261,6 +269,10 @@ def boot_tests(repeat: int, only: str = "") -> None:
         if not passed:
             print(f"      status {status}, expected {wanted}; missing {missing}\n"
                   f"      log: build/boot-tests/{log}")
+            if os.environ.get("GITHUB_ACTIONS"):
+                # Annotations are public; job logs need a signed-in account.
+                print(f"::error title=Boot test failed: {name}::status {status}, expected "
+                      f"{wanted}; missing {missing}")
 
     report = {**build_identity(loader, kernel), "only": only or None, "results": results}
     (BUILD / "boot-tests.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

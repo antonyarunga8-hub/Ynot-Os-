@@ -10,7 +10,8 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-24.04
+    # QEMU must be 9.0 or later; Ubuntu 24.04 has 8.2.
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
       # Actions are pinned by commit, because tags can be moved.
