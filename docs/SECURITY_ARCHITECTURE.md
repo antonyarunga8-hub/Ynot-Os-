@@ -10,6 +10,11 @@ Each of these is proved by a boot test that attempts the violation and checks th
 | Kernel constants are not writable | `write-rodata` |
 | The stack is not executable | `execute-stack` |
 | The direct map is not executable | `execute-direct-map` |
+| The heap is not executable | `execute-heap` |
+| Kernel code has no writable alias | `write-kernel-alias` |
+| Permission changes and unmapping take effect at once | `write-after-protect`, `read-after-unmap` |
+| Double frees and overwritten free memory are detected | `heap-double-free`, `heap-corruption` |
+| Unexpected interrupts stop the kernel | `unexpected-interrupt` |
 | Null and low addresses are unmapped | `null-read`, `identity-read` |
 | Stack overflow hits a guard page | `stack-overflow` |
 | Malformed kernel images are refused | two loader tests, plus unit tests |
@@ -22,6 +27,7 @@ SMEP, SMAP and UMIP are switched on where the processor has them. The tests conf
 - No user mode, and so no process isolation, permissions or sandbox.
 - No address-space layout randomisation. The kernel address is fixed.
 - No stack canaries.
+- Heap checks catch accidents. They use a fixed key, so they would not stop an attacker who can already write to kernel memory.
 - No mitigations for speculative-execution attacks.
 - No IOMMU protection against malicious devices.
 - No encryption, user identity, secure update or audit log.

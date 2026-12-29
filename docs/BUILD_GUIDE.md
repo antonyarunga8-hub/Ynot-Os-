@@ -7,7 +7,7 @@
 | Rust | 1.101.0 | Pinned in `rust-toolchain.toml`. `rustup` installs it, and the bare-metal targets, automatically |
 | Host linker | Any | Only for host unit tests. On Windows, the Visual Studio C++ Build Tools |
 | Python | 3.10 or later | Standard library only |
-| QEMU | 11.2.0 tested | Must include the edk2 UEFI firmware |
+| QEMU | 9.0 or later | Earlier versions cannot emulate x2APIC, which a boot test needs. Must include the edk2 UEFI firmware |
 
 Windows:
 
@@ -16,7 +16,7 @@ winget install Rustlang.Rustup
 winget install SoftwareFreedomConservancy.QEMU
 ```
 
-Ubuntu, as used by CI:
+Ubuntu 26.04, as used by CI:
 
 ```sh
 sudo apt-get install qemu-system-x86 ovmf
@@ -32,6 +32,7 @@ sudo apt-get install qemu-system-x86 ovmf
 | `python tools/ynot.py run` | Builds and boots it in a QEMU window, with the kernel log in the terminal |
 | `python tools/ynot.py check` | Formatting, lints and unit tests |
 | `python tools/ynot.py boot-test` | Boot and fault-injection tests, with logs in `build/boot-tests/` |
+| `python tools/ynot.py boot-test --only TEXT` | Only the boot tests whose name contains `TEXT` |
 | `python tools/ynot.py repro` | Builds twice in different directories and compares the results |
 | `python tools/ynot.py snapshot FOLDER` | Captures a real screenshot, serial log and metadata |
 | `python tools/ynot.py ci` | `check`, `repro` and `boot-test` |
@@ -45,7 +46,8 @@ Set by `\YNOT\CMDLINE.TXT` in the image. A normal build leaves it empty.
 | Option | Effect |
 |---|---|
 | `exit=qemu` | Reports the result through QEMU's debug-exit device. Never use it on real hardware |
-| `fault=NAME` | Triggers a deliberate fault. Exists only in `fault-injection` builds |
+| `fault=NAME` | Triggers a deliberate fault. Works only in `fault-injection` builds |
+| `stress=memory` | Overwrites every free frame. Works only in `fault-injection` builds |
 
 ## Troubleshooting
 

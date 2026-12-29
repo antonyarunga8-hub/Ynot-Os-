@@ -4,9 +4,9 @@ A milestone is complete only when it meets the [definition of done](../CONTRIBUT
 
 | Milestone | Exit gate | State |
 |---|---|---|
-| M0 Foundation | Reproducible development environment | Built locally. **Open:** CI has never run, branch protection is not set, no review |
-| M1 Boot | Kernel boots in QEMU and produces diagnostics | Working in QEMU. **Open:** review, commit and tag |
-| M2 Kernel foundations | Memory and exception tests pass reliably | Started: exceptions and physical frames only |
+| M0 Foundation | Reproducible development environment | CI passes on GitHub. **Open:** branch protection is not set, no review |
+| M1 Boot | Kernel boots in QEMU and produces diagnostics | Working in QEMU. **Open:** review and tag |
+| M2 Kernel foundations | Memory and exception tests pass reliably | Working in QEMU: frames, page tables, heap, exceptions and timer. **Open:** review, merge and tag |
 | M3 Processes | Isolated tasks run and communicate | Not started |
 | M4 System services | Services run on virtual hardware | Not started |
 | M5 Graphics and desktop | Interactive desktop | Not started |
@@ -15,13 +15,15 @@ A milestone is complete only when it meets the [definition of done](../CONTRIBUT
 | M8 Security and ecosystem | Security review and end-to-end tests | Not started |
 | M9 Public release | Reproducible release with verified claims | Not started |
 
-## Next: the rest of M2
+## Next: M3
 
-1. Page-table management in the kernel: map, unmap, change permissions.
-2. Remove the writable alias of the kernel image in the direct map.
-3. Kernel heap, with tests for exhaustion and corruption.
-4. Interrupt controller and timer, which M3's scheduler needs.
-5. Reclaim loader memory.
+1. Kernel threads with their own guarded stacks, and context switching.
+2. A preemptive scheduler driven by the timer.
+3. User mode: separate address spaces, and a checked system-call boundary.
+4. Basic message-passing IPC between processes.
+5. An interrupt-safe lock, before anything shares data with an interrupt handler.
+
+Before the first test on physical hardware, the direct map must stop covering device and reserved memory. See the limitations in the [kernel design](KERNEL_DESIGN.md#known-limitations).
 
 ## Open product decisions
 

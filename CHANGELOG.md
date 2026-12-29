@@ -10,4 +10,12 @@
 - Physical frame allocator that rejects double and foreign frees.
 - Deterministic GPT/FAT16 image builder.
 - Boot and fault-injection tests in QEMU, reproducible-build check and CI workflow.
-- Architecture documentation and decision records 0001 to 0005.
+- Kernel-managed page tables: map, protect, unmap and large-page splitting.
+- Kernel heap that detects double frees, invalid frees and overwritten free memory.
+- Local APIC timer at 100 Hz, in both x2APIC and memory-mapped modes.
+- Reclaim of the memory used by the boot loader.
+- Architecture documentation and decision records 0001 to 0006.
+
+### Security
+
+- The kernel image is no longer reachable through the writable direct map.

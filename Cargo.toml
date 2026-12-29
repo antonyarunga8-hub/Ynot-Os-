@@ -6,10 +6,11 @@ members = [
     "boot/uefi",
     "kernel/core",
     "kernel/arch/x86_64",
+    "kernel/arch/x86_64/paging",
 ]
 # The portable crates build and test on the host. The loader and the kernel
 # need their own targets, so use `python tools/ynot.py build` for those.
-default-members = ["boot/protocol", "boot/elf", "kernel/core"]
+default-members = ["boot/protocol", "boot/elf", "kernel/core", "kernel/arch/x86_64/paging"]
 
 [workspace.package]
 version = "0.1.0"
@@ -20,6 +21,7 @@ publish = false
 [workspace.dependencies]
 ynot-boot-protocol = { path = "boot/protocol" }
 ynot-elf = { path = "boot/elf" }
+ynot-x86-paging = { path = "kernel/arch/x86_64/paging" }
 ynot-kernel-core = { path = "kernel/core" }
 
 [workspace.lints.rust]

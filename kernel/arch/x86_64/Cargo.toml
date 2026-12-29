@@ -13,6 +13,7 @@ fault-injection = []
 [dependencies]
 ynot-boot-protocol.workspace = true
 ynot-kernel-core.workspace = true
+ynot-x86-paging.workspace = true
 
 [lints]
 workspace = true

@@ -1,12 +1,13 @@
-//! Processor exception entry, decoding and reporting.
+//! Exception and interrupt entry, and exception decoding and reporting.
 
 use crate::gdt::{self, TablePointer};
-use crate::{cpu, error, info, qemu};
+use crate::{cpu, error, info, interrupts, qemu};
 use core::arch::{asm, global_asm};
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-const VECTORS: usize = 32;
+const VECTORS: usize = 256;
+const FIRST_INTERRUPT: u64 = 32;
 const BREAKPOINT: u64 = 3;
 const PAGE_FAULT: u64 = 14;
 
@@ -62,7 +63,7 @@ exception_\vector:
     .endif
 .endm
 .set i, 0
-.rept 32
+.rept 256
     exception_stub_for %i
     .set i, i + 1
 .endr
@@ -111,7 +112,7 @@ exception_stubs:
     .quad exception_\vector
 .endm
 .set i, 0
-.rept 32
+.rept 256
     exception_stub_address %i
     .set i, i + 1
 .endr
@@ -231,6 +232,7 @@ fn name(vector: u64) -> &'static str {
         21 => "control protection exception",
         29 => "VMM communication exception",
         30 => "security exception",
+        32.. => "unexpected interrupt",
         _ => "reserved vector",
     }
 }
@@ -239,6 +241,9 @@ extern "C" fn dispatch(frame: &TrapFrame) {
     if frame.vector == BREAKPOINT {
         BREAKPOINTS.fetch_add(1, Ordering::Relaxed);
         info!("cpu", "breakpoint at {:#x}, resuming", frame.rip);
+        return;
+    }
+    if frame.vector >= FIRST_INTERRUPT && interrupts::handle(frame.vector) {
         return;
     }
     report(frame);

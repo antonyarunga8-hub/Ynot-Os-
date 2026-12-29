@@ -7,4 +7,5 @@ pub mod cmdline;
 pub mod console;
 mod font;
 pub mod frames;
+pub mod heap;
 pub mod sync;

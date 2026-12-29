@@ -2,17 +2,24 @@
 #![no_std]
 #![no_main]
 
+extern crate alloc;
+
 mod cpu;
 mod exceptions;
 #[cfg(feature = "fault-injection")]
 mod faults;
 mod framebuffer;
 mod gdt;
+mod heap;
+mod interrupts;
 mod log;
 mod memory;
+mod paging;
 mod qemu;
 mod serial;
 
+use alloc::string::String;
+use alloc::vec::Vec;
 use core::arch::global_asm;
 use core::slice;
 use ynot_boot_protocol::{BootInfo, MemoryKind, MemoryRegion};
@@ -81,6 +88,27 @@ extern "C" fn kernel_main(info: *const BootInfo) -> ! {
 
     boot_memory(info, regions);
 
+    // From here on, use copies: the originals are in loader memory, which is
+    // about to be reused.
+    let info = &{ *info };
+    let command_text = String::from(cmdline.as_str());
+    let cmdline = CommandLine::new(&command_text);
+    let regions = &Vec::from(regions)[..];
+    // SAFETY: the page tables were relocated by `boot_memory`, and the three
+    // bindings above shadow every reference into loader memory.
+    let reclaimed = unsafe { memory::reclaim_loader(info, regions) };
+    info!("memory", "reclaimed {} KiB from the loader", reclaimed * 4);
+
+    // SAFETY: called once; exception handling and paging are running.
+    match unsafe { interrupts::init(&processor) } {
+        Ok(timer) => info!("timer", "{timer}"),
+        Err(error) => panic!("timer: {error}"),
+    }
+    match interrupts::self_test() {
+        Ok(ticks) => info!("timer", "interrupt self-test passed ({ticks} ticks)"),
+        Err(error) => panic!("timer: {error}"),
+    }
+
     match info.rsdp_phys {
         0 => info!("acpi", "no ACPI 2.0 root pointer"),
         address => info!("acpi", "root pointer at {address:#x} (not parsed yet)"),
@@ -95,16 +123,32 @@ extern "C" fn kernel_main(info: *const BootInfo) -> ! {
         info!("video", "no framebuffer, serial output only");
     }
 
-    #[cfg(feature = "fault-injection")]
+    let memory = memory::stats();
+    info!(
+        "memory",
+        "{} of {} frames free", memory.free, memory.managed
+    );
+
     if let Some(name) = cmdline.get("fault") {
+        #[cfg(feature = "fault-injection")]
         faults::inject(name, info);
-        qemu::exit_if_requested(qemu::Outcome::Success);
+        #[cfg(not(feature = "fault-injection"))]
+        info!("boot", "ignoring fault={name}: not a fault-injection build");
+    }
+    #[cfg(feature = "fault-injection")]
+    if cmdline.get("stress") == Some("memory") {
+        match faults::exhaust_memory(info) {
+            Ok(count) => info!("memory", "stress test passed ({count} frames)"),
+            Err(error) => panic!("stress test: {error}"),
+        }
     }
 
     info!("boot", "boot sequence complete");
     qemu::exit_if_requested(qemu::Outcome::Success);
     info!("boot", "no scheduler yet: processor idle");
-    cpu::halt()
+    loop {
+        cpu::wait_for_interrupt();
+    }
 }
 
 fn boot_memory(info: &BootInfo, regions: &[MemoryRegion]) {
@@ -148,6 +192,27 @@ fn boot_memory(info: &BootInfo, regions: &[MemoryRegion]) {
     match result {
         Ok(count) => info!("memory", "frame self-test passed ({count} frames)"),
         Err(error) => panic!("memory: {error}"),
+    }
+
+    // SAFETY: called once, now that frames can be allocated.
+    if let Err(error) = unsafe { paging::init(info) } {
+        panic!("page tables: {error:?}");
+    }
+    info!(
+        "memory",
+        "page tables relocated, kernel image removed from the direct map"
+    );
+    match paging::self_test(info) {
+        Ok(()) => info!("memory", "page-table self-test passed"),
+        Err(error) => panic!("page tables: {error}"),
+    }
+    match heap::self_test() {
+        Ok(heap) => info!(
+            "memory",
+            "heap self-test passed ({} KiB mapped)",
+            heap.size / 1024
+        ),
+        Err(error) => panic!("heap: {error}"),
     }
 }
 

@@ -5,7 +5,10 @@
 | Range | Use | Permissions |
 |---|---|---|
 | `0x0000_0000_0000_0000` and up | Nothing. Reserved for user processes | Unmapped |
-| `0xFFFF_8000_0000_0000` + physical address | Direct map of physical memory, 2 MiB pages | Read, write, no execute |
+| `0xFFFF_8000_0000_0000` + physical address | Direct map of physical memory, without the kernel image | Read, write, no execute |
+| `0xFFFF_C000_0000_0000` and up | Device registers, uncached, with unmapped gaps | Read, write, no execute |
+| `0xFFFF_D000_0000_0000`, 64 MiB at most | Kernel heap | Read, write, no execute |
+| `0xFFFF_E000_0000_0000` | One scratch page for tests | As tested |
 | `0xFFFF_FFFF_8000_0000` and up | Kernel image, 4 KiB pages | Per segment, never both writable and executable |
 
 The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is ignored.
@@ -19,9 +22,9 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 
 ### Exceptions (`exceptions.rs`, `gdt.rs`)
 
-- All 32 architectural vectors have handlers.
+- All 256 vectors have handlers. An interrupt nobody expects is reported and stops the kernel.
 - Double fault, non-maskable interrupt and machine check each have their own stack, so they are reported even when the current stack is unusable.
-- **Invariant:** only the breakpoint exception returns. Everything else reports the registers and halts.
+- **Invariant:** only breakpoints and expected interrupts return. Everything else reports the registers and halts.
 
 ### Logging (`log.rs`)
 
@@ -35,11 +38,34 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - Memory below 1 MiB is never used.
 - Allocation is a linear bitmap scan from a hint. That is adequate now and will be revisited when there is a workload to measure.
 
+### Page tables (`paging/`, `paging.rs`)
+
+- The kernel copies the loader's tables into its own memory at boot, then edits only its copies.
+- **Invariant:** no page is ever writable and executable. The mapper refuses such a request.
+- **Invariant:** a page is mapped at most once until it is unmapped. Remapping silently is an error.
+- 2 MiB pages are split when part of one must change.
+- Every unmap or permission change flushes the stale translation.
+
+### Heap (`heap.rs`)
+
+- First fit over an address-sorted free list. It grows by mapping frames, up to 64 MiB.
+- Double frees, invalid frees and overwritten free-list nodes are detected and cause a panic, because continuing would spread the damage. Running out of memory is an ordinary error for callers that can handle it.
+- Detection covers the first 24 bytes of a free block. A stray write further in is not noticed.
+
+### Interrupts and timer (`interrupts.rs`)
+
+- The local APIC timer runs at 100 Hz, calibrated at boot against the legacy PC timer. x2APIC mode is used where the processor has it.
+- **Invariant:** interrupt handlers take no locks and allocate nothing, because the code they interrupt may hold the lock they would wait for.
+
+### Locks
+
+Take locks in this order: heap, address space, frames.
+
 ## Known limitations
 
-- One processor. Interrupts are never enabled, and there is no timer.
-- No kernel heap, and no way to change mappings after boot. Both belong to M2.
-- The kernel's own pages are also reachable, writable but not executable, through the direct map. M2 should remove that alias.
+- One processor.
+- Empty page tables are not freed, and the heap never shrinks.
+- The timer needs the legacy PC timer for calibration. Some recent machines may not have a working one.
 - The direct map covers device memory and reserved ranges with ordinary cache attributes and relies on firmware's MTRR settings. That is fine in QEMU but must be revisited before testing on real hardware.
-- Loader memory (about 0.5 MiB) is not reclaimed.
+- ACPI tables are kept but not read, so their memory is not reclaimed.
 - Processors that start in five-level paging mode are refused.
