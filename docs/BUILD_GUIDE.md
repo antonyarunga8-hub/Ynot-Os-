@@ -47,6 +47,7 @@ Set by `\YNOT\CMDLINE.TXT` in the image. A normal build leaves it empty.
 |---|---|
 | `exit=qemu` | Reports the result through QEMU's debug-exit device. Never use it on real hardware |
 | `fault=NAME` | Triggers a deliberate fault. Works only in `fault-injection` builds |
+| `stress=threads` | Runs 400 short-lived threads. Works only in `fault-injection` builds |
 | `stress=memory` | Overwrites every free frame. Works only in `fault-injection` builds |
 
 ## Troubleshooting

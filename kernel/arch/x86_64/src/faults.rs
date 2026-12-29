@@ -1,7 +1,8 @@
 //! Deliberate faults, used by the boot test suite to prove that protections and
 //! diagnostics really work. Compiled only with the `fault-injection` feature.
 
-use crate::{cpu, error, heap, interrupts, memory, paging};
+use crate::sync::KernelLock;
+use crate::{cpu, error, heap, interrupts, memory, paging, thread};
 use alloc::alloc::{alloc, dealloc};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -91,11 +92,24 @@ pub fn inject(name: &str, info: &BootInfo) {
                 black_box(block).write_volatile(0xFF);
                 black_box(alloc(layout));
             }
+            "thread-stack-overflow" => run_in_thread(|| {
+                black_box(overflow_stack(0));
+            }),
+            "thread-panic" => run_in_thread(|| panic!("requested by the command line")),
+            "block-with-lock" => {
+                let lock = KernelLock::new(());
+                let _held = lock.lock();
+                thread::sleep(1);
+            }
             "unexpected-interrupt" => asm!("int 0x80"),
             _ => error!("fault", "unknown fault '{name}'"),
         }
     }
     error!("fault", "NOT STOPPED: '{name}' returned");
+}
+
+fn run_in_thread(work: impl FnOnce() + Send + 'static) {
+    thread::spawn("victim", work).expect("spawn").join();
 }
 
 /// A freshly mapped writable page.

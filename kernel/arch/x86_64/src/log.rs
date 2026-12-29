@@ -2,17 +2,17 @@
 
 use crate::framebuffer::LinearFramebuffer;
 use crate::serial::Serial;
+use crate::sync::KernelLock;
 use core::fmt::{self, Write};
 use ynot_boot_protocol::BootInfo;
 use ynot_kernel_core::console::Console;
-use ynot_kernel_core::sync::SpinLock;
 
 struct Log {
     serial: Serial,
     screen: Option<Console<LinearFramebuffer>>,
 }
 
-static LOG: SpinLock<Log> = SpinLock::new(Log {
+static LOG: KernelLock<Log> = KernelLock::new(Log {
     serial: Serial::absent(),
     screen: None,
 });

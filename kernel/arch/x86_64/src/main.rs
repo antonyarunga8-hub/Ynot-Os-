@@ -17,6 +17,10 @@ mod memory;
 mod paging;
 mod qemu;
 mod serial;
+mod stack;
+mod sync;
+mod thread;
+mod thread_tests;
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -109,6 +113,13 @@ extern "C" fn kernel_main(info: *const BootInfo) -> ! {
         Err(error) => panic!("timer: {error}"),
     }
 
+    // SAFETY: called once, with everything it needs running.
+    unsafe { thread::init() }.expect("memory for the first threads");
+    match thread_tests::run() {
+        Ok(()) => info!("thread", "scheduler self-test passed"),
+        Err(error) => panic!("threads: {error}"),
+    }
+
     match info.rsdp_phys {
         0 => info!("acpi", "no ACPI 2.0 root pointer"),
         address => info!("acpi", "root pointer at {address:#x} (not parsed yet)"),
@@ -136,6 +147,13 @@ extern "C" fn kernel_main(info: *const BootInfo) -> ! {
         info!("boot", "ignoring fault={name}: not a fault-injection build");
     }
     #[cfg(feature = "fault-injection")]
+    if cmdline.get("stress") == Some("threads") {
+        match thread_tests::stress() {
+            Ok(count) => info!("thread", "stress test passed ({count} threads)"),
+            Err(error) => panic!("stress test: {error}"),
+        }
+    }
+    #[cfg(feature = "fault-injection")]
     if cmdline.get("stress") == Some("memory") {
         match faults::exhaust_memory(info) {
             Ok(count) => info!("memory", "stress test passed ({count} frames)"),
@@ -145,9 +163,9 @@ extern "C" fn kernel_main(info: *const BootInfo) -> ! {
 
     info!("boot", "boot sequence complete");
     qemu::exit_if_requested(qemu::Outcome::Success);
-    info!("boot", "no scheduler yet: processor idle");
+    info!("boot", "no programs to run yet: processor idle");
     loop {
-        cpu::wait_for_interrupt();
+        thread::block();
     }
 }
 
@@ -218,9 +236,14 @@ fn boot_memory(info: &BootInfo, regions: &[MemoryRegion]) {
 
 #[panic_handler]
 fn panic(panic: &core::panic::PanicInfo<'_>) -> ! {
+    // Nothing else may run once the kernel's state is in doubt.
+    cpu::disable_interrupts();
     match panic.location() {
         Some(l) => error!("panic", "KERNEL PANIC at {}:{}", l.file(), l.line()),
         None => error!("panic", "KERNEL PANIC"),
+    }
+    if let Some(name) = thread::current_name() {
+        error!("panic", "in thread '{name}'");
     }
     error!("panic", "{}", panic.message());
     error!("panic", "system halted");

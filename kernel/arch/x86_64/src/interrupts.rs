@@ -1,7 +1,7 @@
 //! Local interrupt controller (APIC) and the periodic timer.
 
 use crate::cpu::{self, Processor, in8, out8};
-use crate::paging;
+use crate::{paging, thread};
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};
 use ynot_x86_paging::MapError;
@@ -99,14 +99,17 @@ fn write(register: u32, value: u32) {
 }
 
 /// Handles an interrupt. Returns `false` if nothing should have raised it.
-/// Runs with interrupts masked and must not take locks or allocate.
+/// Runs with interrupts masked. Must not allocate, and may take only an
+/// `InterruptLock`.
 pub fn handle(vector: u64) -> bool {
     const FIRST: u64 = LEGACY_FIRST as u64;
     const LAST: u64 = LEGACY_LAST as u64;
     match vector {
         v if v == TIMER as u64 => {
-            TICKS.fetch_add(1, Ordering::Relaxed);
+            let now = TICKS.fetch_add(1, Ordering::Relaxed) + 1;
+            // First, because the tick may switch to another thread.
             write(END_OF_INTERRUPT, 0);
+            thread::on_tick(now);
             true
         }
         // Spurious interrupts must not be acknowledged.

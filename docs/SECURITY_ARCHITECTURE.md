@@ -16,7 +16,7 @@ Each of these is proved by a boot test that attempts the violation and checks th
 | Double frees and overwritten free memory are detected | `heap-double-free`, `heap-corruption` |
 | Unexpected interrupts stop the kernel | `unexpected-interrupt` |
 | Null and low addresses are unmapped | `null-read`, `identity-read` |
-| Stack overflow hits a guard page | `stack-overflow` |
+| Stack overflow hits a guard page | `stack-overflow`, `thread-stack-overflow` |
 | Malformed kernel images are refused | two loader tests, plus unit tests |
 
 SMEP, SMAP and UMIP are switched on where the processor has them. The tests confirm that they are on, but nothing can exercise them until user mode exists.

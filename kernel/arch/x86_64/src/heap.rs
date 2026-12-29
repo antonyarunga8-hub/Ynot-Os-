@@ -1,5 +1,6 @@
 //! The kernel's global allocator.
 
+use crate::sync::KernelLock;
 use crate::{memory, paging};
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
@@ -8,7 +9,6 @@ use core::alloc::{GlobalAlloc, Layout};
 use core::ptr;
 use ynot_kernel_core::frames::FRAME_SIZE;
 use ynot_kernel_core::heap::{Heap, HeapError, HeapStats};
-use ynot_kernel_core::sync::SpinLock;
 use ynot_x86_paging::Access;
 
 const BASE: u64 = 0xFFFF_D000_0000_0000;
@@ -17,10 +17,10 @@ const LIMIT: usize = 64 << 20;
 const MIN_GROWTH: usize = 256 << 10;
 
 /// Interrupt handlers must not allocate: the interrupted code may hold the lock.
-struct KernelHeap(SpinLock<Heap>);
+struct KernelHeap(KernelLock<Heap>);
 
 #[global_allocator]
-static HEAP: KernelHeap = KernelHeap(SpinLock::new(Heap::new(BASE as usize)));
+static HEAP: KernelHeap = KernelHeap(KernelLock::new(Heap::new(BASE as usize)));
 
 /// Maps enough new pages for `layout`. Returns `false`, having changed nothing,
 /// if the limit or physical memory is reached.

@@ -1,16 +1,16 @@
 //! Early memory management: address-space cleanup and physical frames.
 
 use crate::cpu;
+use crate::sync::KernelLock;
 use core::fmt;
 use ynot_boot_protocol::{BootInfo, MemoryKind, MemoryRegion};
 use ynot_kernel_core::frames::{FRAME_SIZE, Frame, FrameAllocator, FreeError, Stats};
-use ynot_kernel_core::sync::SpinLock;
 
 /// Memory below this is left alone: firmware commonly uses it without saying
 /// so, and starting other processors will need some of it.
 const LOW_MEMORY_END: u64 = 1 << 20;
 
-static FRAMES: SpinLock<Option<FrameAllocator<'static>>> = SpinLock::new(None);
+static FRAMES: KernelLock<Option<FrameAllocator<'static>>> = KernelLock::new(None);
 
 #[derive(Debug)]
 pub enum MemoryError {

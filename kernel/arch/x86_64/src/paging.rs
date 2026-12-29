@@ -2,10 +2,10 @@
 //!
 //! Lock order: heap, then address space, then frames.
 
+use crate::sync::KernelLock;
 use crate::{cpu, memory};
 use ynot_boot_protocol::BootInfo;
 use ynot_kernel_core::frames::{FRAME_SIZE, Frame};
-use ynot_kernel_core::sync::SpinLock;
 use ynot_x86_paging::{Access, ENTRIES, MapError, Mapper, TableMemory};
 
 /// Device registers are mapped from here, uncached.
@@ -53,7 +53,7 @@ struct AddressSpace {
     next_device: u64,
 }
 
-static SPACE: SpinLock<Option<AddressSpace>> = SpinLock::new(None);
+static SPACE: KernelLock<Option<AddressSpace>> = KernelLock::new(None);
 
 fn with_space<T>(
     work: impl FnOnce(&mut AddressSpace) -> Result<T, MapError>,

@@ -1,7 +1,7 @@
 //! Exception and interrupt entry, and exception decoding and reporting.
 
 use crate::gdt::{self, TablePointer};
-use crate::{cpu, error, info, interrupts, qemu};
+use crate::{cpu, error, info, interrupts, qemu, thread};
 use core::arch::{asm, global_asm};
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -261,6 +261,9 @@ fn report(f: &TrapFrame) {
         name(f.vector),
         f.error_code
     );
+    if let Some(name) = thread::current_name() {
+        error!("cpu", "in thread '{name}'");
+    }
     if f.vector == PAGE_FAULT {
         let access = if f.error_code & 16 != 0 {
             "instruction fetch"

@@ -3,9 +3,12 @@
 //! Nothing here touches hardware, so all of it is unit tested on the host.
 #![cfg_attr(not(test), no_std)]
 
+extern crate alloc;
+
 pub mod cmdline;
 pub mod console;
 mod font;
 pub mod frames;
 pub mod heap;
+pub mod scheduler;
 pub mod sync;

@@ -9,6 +9,7 @@
 | `0xFFFF_C000_0000_0000` and up | Device registers, uncached, with unmapped gaps | Read, write, no execute |
 | `0xFFFF_D000_0000_0000`, 64 MiB at most | Kernel heap | Read, write, no execute |
 | `0xFFFF_E000_0000_0000` | One scratch page for tests | As tested |
+| `0xFFFF_F000_0000_0000` and up | Thread stacks: 32 KiB each, with 32 KiB unmapped below | Read, write, no execute |
 | `0xFFFF_FFFF_8000_0000` and up | Kernel image, 4 KiB pages | Per segment, never both writable and executable |
 
 The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is ignored.
@@ -55,15 +56,32 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 ### Interrupts and timer (`interrupts.rs`)
 
 - The local APIC timer runs at 100 Hz, calibrated at boot against the legacy PC timer. x2APIC mode is used where the processor has it.
-- **Invariant:** interrupt handlers take no locks and allocate nothing, because the code they interrupt may hold the lock they would wait for.
+- **Invariant:** interrupt handlers allocate nothing, and take only locks that mask interrupts.
 
-### Locks
+### Threads (`scheduler.rs`, `thread.rs`, `stack.rs`)
 
-Take locks in this order: heap, address space, frames.
+- Round robin, with a 10 ms time slice. The policy is portable and tested on the host; only the switch itself is architecture code.
+- A thread is ready, running, blocked, sleeping or exited. An idle thread runs when no other can.
+- **Invariant:** a ready thread is in the queue exactly once. The timer handler never allocates, because the queue always has room for every thread.
+- **Invariant:** a wake is never lost. Waking a thread that is still awake makes its next block return at once, so callers wait in a loop.
+- Exited threads are released by a reaper thread, because a thread cannot free the stack it is standing on.
+- The kernel uses no floating-point or vector registers, so a switch does not save any. User mode will need that.
+- A panic in any kernel thread stops the system. Kernel threads are not isolated from each other.
+
+### Locks (`sync.rs`)
+
+| Lock | While held | Use |
+|---|---|---|
+| `KernelLock` | No preemption | Everything, unless an interrupt handler needs the data |
+| `InterruptLock` | No preemption, no interrupts | Data shared with interrupt handlers. Hold briefly |
+
+- **Invariant:** no thread blocks while holding a lock. Trying to is a panic.
+- Take locks in this order: scheduler, stacks, heap, address space, frames.
 
 ## Known limitations
 
-- One processor.
+- One processor. The locks rely on that for never being contended, and need review before a second one is started.
+- Every thread has the same priority, and waking sleepers takes time proportional to the number of threads.
 - Empty page tables are not freed, and the heap never shrinks.
 - The timer needs the legacy PC timer for calibration. Some recent machines may not have a working one.
 - The direct map covers device memory and reserved ranges with ordinary cache attributes and relies on firmware's MTRR settings. That is fine in QEMU but must be revisited before testing on real hardware.

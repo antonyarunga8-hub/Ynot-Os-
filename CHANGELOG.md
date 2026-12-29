@@ -14,7 +14,10 @@
 - Kernel heap that detects double frees, invalid frees and overwritten free memory.
 - Local APIC timer at 100 Hz, in both x2APIC and memory-mapped modes.
 - Reclaim of the memory used by the boot loader.
-- Architecture documentation and decision records 0001 to 0006.
+- Kernel threads with guarded stacks, and a preemptive round-robin scheduler with blocking, sleeping and joining.
+- Locks that are safe with preemption and with interrupts. Blocking while holding one is detected.
+- Fault reports name the thread that was running.
+- Architecture documentation and decision records 0001 to 0007.
 
 ### Security
 
