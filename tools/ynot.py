@@ -164,7 +164,7 @@ def quote(path: Path) -> str:
 
 
 def boot(image: bytes, cpu: str, memory: str, machine: str = "q35", until: str | None = None,
-         timeout: float = 120) -> tuple[int | None, str]:
+         timeout: float = 120, devices: tuple[str, ...] = ()) -> tuple[int | None, str]:
     """Boots an image headless. Returns (exit status, serial output).
 
     With `until`, stops as soon as that text appears; the status is then None.
@@ -175,7 +175,7 @@ def boot(image: bytes, cpu: str, memory: str, machine: str = "q35", until: str |
         (work / "disk.img").write_bytes(image)
         serial = work / "serial.log"
         command = qemu_command(work / "disk.img", cpu, memory, machine)
-        command += ["-display", "none", "-serial", f"file:{serial}"]
+        command += ["-display", "none", "-serial", f"file:{serial}", *devices]
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL)
         deadline = time.monotonic() + timeout
         try:
@@ -233,6 +233,8 @@ HEALTHY = [
     "from the loader",
     "interrupt self-test passed",
     "scheduler self-test passed",
+    " tables, 0 rejected",
+    "1 I/O APIC(s)",
     "[user ] init: echo service answered 3 messages",
     "init finished",
     READY,
@@ -270,9 +272,9 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
     cases = []
 
     def case(name, kernel_bytes, cmdline, status, expected, cpu="qemu64", memory="256M",
-             machine="q35", until=None, archive=binaries.archive()):
+             machine="q35", until=None, archive=binaries.archive(), devices=()):
         cases.append((name, kernel_bytes, archive, cmdline, cpu, memory, machine, status, expected,
-                      until))
+                      until, devices))
 
     for i in range(repeat):
         case(f"boot {i + 1}/{repeat}", kernel, "exit=qemu", EXIT_SUCCESS, HEALTHY)
@@ -306,6 +308,16 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
     ]:
         case(f"kernel reports {name}", kernel, "exit=qemu", EXIT_FAILURE,
              ["KERNEL PANIC", reason, "system halted"], archive=archive)
+    case("older chipset", kernel, "exit=qemu", EXIT_SUCCESS,
+         HEALTHY + ["8086:1237 host bridge", "8086:7010 IDE storage"], machine="pc")
+    case("devices behind a bridge, two processors", kernel, "exit=qemu", EXIT_SUCCESS,
+         HEALTHY + ["2 processor(s)", "8086:29c0 host bridge", "8086:2922 SATA storage",
+                    "1b36:000c PCI bridge", "[info ] pci: 01:00.0 1af4:1041 network",
+                    "1af4:1042 storage"],
+         devices=("-smp", "2", "-device", "pcie-root-port,id=bridge1,bus=pcie.0",
+                  "-device", "virtio-net-pci,bus=bridge1",
+                  "-drive", "if=none,id=extra,format=raw,file.driver=null-co,file.size=1M",
+                  "-device", "virtio-blk-pci,drive=extra,disable-legacy=on,bus=pcie.0"))
     # 256 MiB of the 512 MiB is placed above the 4 GiB boundary.
     case("boot, RAM above 4 GiB", kernel, "exit=qemu", EXIT_SUCCESS,
          HEALTHY + ["highest usable address 0x110000000"], memory="512M",
@@ -327,11 +339,11 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
     logs.mkdir(parents=True)
     results = []
     for (name, kernel_bytes, archive, cmdline, cpu, memory, machine, wanted, expected,
-         until) in cases:
+         until, devices) in cases:
         started = time.monotonic()
         # Images are 64 MiB each, so only one exists at a time.
         image = make_image(loader, kernel_bytes, archive, cmdline)
-        status, output = boot(image, cpu, memory, machine, until)
+        status, output = boot(image, cpu, memory, machine, until, devices=devices)
         missing = [text for text in expected if text not in output]
         passed = status == wanted and not missing and not any(bad in output for bad in FORBIDDEN)
         seconds = round(time.monotonic() - started, 1)

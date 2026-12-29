@@ -91,6 +91,13 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - When one end closes, the other can still read what was already sent, and then gets an error.
 - A handle can be given to a program when it starts, but not yet sent in a message.
 
+### Device discovery (`acpi.rs`, `pci.rs`, `devices.rs`)
+
+- ACPI tables tell the kernel about processors and interrupt routing. The kernel reads them only from memory that firmware marked as its own, and checks every length and checksum. A damaged table is skipped and counted.
+- Tables that contain ACPI bytecode are not interpreted.
+- PCI devices are found by following bridges from bus 0. Each bus is visited once, so faulty bridges cannot cause a loop.
+- Discovery only reads. It does not change any device.
+
 ### Locks (`sync.rs`)
 
 | Lock | While held | Use |
@@ -111,5 +118,7 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - Empty kernel page tables are not freed, and the heap never shrinks.
 - The timer needs the legacy PC timer for calibration. Some recent machines may not have a working one.
 - The direct map covers device memory and reserved ranges with ordinary cache attributes and relies on firmware's MTRR settings. That is fine in QEMU but must be revisited before testing on real hardware.
-- ACPI tables are kept but not read, so their memory is not reclaimed.
+- ACPI tables are copied when they are read, but the originals are not reclaimed.
+- Only the first 256 bytes of PCI configuration space are reachable. That is enough for the drivers planned so far.
+- Only one processor is used, however many ACPI reports.
 - Processors that start in five-level paging mode are refused.

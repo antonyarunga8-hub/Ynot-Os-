@@ -5,6 +5,7 @@
 extern crate alloc;
 
 mod cpu;
+mod devices;
 mod exceptions;
 #[cfg(feature = "fault-injection")]
 mod faults;
@@ -130,10 +131,7 @@ extern "C" fn kernel_main(info: *const BootInfo) -> ! {
         Err(error) => panic!("threads: {error}"),
     }
 
-    match info.rsdp_phys {
-        0 => info!("acpi", "no ACPI 2.0 root pointer"),
-        address => info!("acpi", "root pointer at {address:#x} (not parsed yet)"),
-    }
+    devices::discover(info, regions);
     let fb = &info.framebuffer;
     if fb.is_usable() {
         info!(

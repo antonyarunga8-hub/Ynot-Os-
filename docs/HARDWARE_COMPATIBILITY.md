@@ -6,7 +6,7 @@ A platform is listed as working only after a recorded test on it.
 
 | Platform | State | Evidence |
 |---|---|---|
-| QEMU 11.2.0, `q35`, UEFI (edk2), x86-64 | Boots | [M03 snapshot](SNAPSHOTS/M03_PROCESSES/README.md) |
+| QEMU 11.2.0, `q35`, UEFI (edk2), x86-64 | Boots | [M04 snapshot](SNAPSHOTS/M04_DEVICES/README.md) |
 | Any physical PC | **Never tested** | None |
 | ARM64 | Not started (M7) | None |
 | RISC-V | Not started | None |
@@ -20,10 +20,11 @@ A platform is listed as working only after a recorded test on it.
 | Local APIC timer, x2APIC and memory-mapped | Working, in QEMU |
 | UEFI linear framebuffer | Text output only, in QEMU |
 | Keyboard, mouse, touch | None |
-| Storage, USB, PCI enumeration | None |
+| PCI devices | Found and listed, in QEMU (`q35` and `pc` machines). None has a driver |
+| Storage, USB | None |
 | Network, Wi-Fi, Bluetooth, cellular | None |
 | Graphics acceleration, audio, camera, sensors | None |
-| Power management | None. The ACPI root pointer is found but not read |
+| Power management | None. ACPI tables are read, but not for power |
 
 ## Requirements
 
