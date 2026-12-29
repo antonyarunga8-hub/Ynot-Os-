@@ -1,0 +1,18 @@
+[package]
+name = "ynot-kernel"
+description = "Ynot OS kernel for x86-64"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# Deliberate fault injection for the boot test suite. Never enable in a release.
+fault-injection = []
+
+[dependencies]
+ynot-boot-protocol.workspace = true
+ynot-kernel-core.workspace = true
+
+[lints]
+workspace = true

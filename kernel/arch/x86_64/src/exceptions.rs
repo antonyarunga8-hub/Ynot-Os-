@@ -1,0 +1,306 @@
+//! Processor exception entry, decoding and reporting.
+
+use crate::gdt::{self, TablePointer};
+use crate::{cpu, error, info, qemu};
+use core::arch::{asm, global_asm};
+use core::cell::UnsafeCell;
+use core::sync::atomic::{AtomicU64, Ordering};
+
+const VECTORS: usize = 32;
+const BREAKPOINT: u64 = 3;
+const PAGE_FAULT: u64 = 14;
+
+/// Register state at the point of the exception. The layout matches the push
+/// order in the assembly below.
+#[repr(C)]
+pub struct TrapFrame {
+    r15: u64,
+    r14: u64,
+    r13: u64,
+    r12: u64,
+    r11: u64,
+    r10: u64,
+    r9: u64,
+    r8: u64,
+    rbp: u64,
+    rdi: u64,
+    rsi: u64,
+    rdx: u64,
+    rcx: u64,
+    rbx: u64,
+    rax: u64,
+    vector: u64,
+    error_code: u64,
+    rip: u64,
+    cs: u64,
+    rflags: u64,
+    rsp: u64,
+    ss: u64,
+}
+
+// One stub per vector. Vectors without a hardware error code push a zero, so
+// every frame has the same shape. The processor aligns RSP to 16 bytes before
+// pushing; 22 quadwords later it is aligned again, as the ABI needs at a call.
+global_asm!(
+    r#"
+.macro exception_stub vector, has_code
+exception_\vector:
+    .if \has_code == 0
+    push 0
+    .endif
+    push \vector
+    jmp exception_common
+.endm
+
+.section .text
+.altmacro
+.macro exception_stub_for vector
+    .if (\vector == 8) || ((\vector >= 10) && (\vector <= 14)) || (\vector == 17) || (\vector == 21) || (\vector == 29) || (\vector == 30)
+    exception_stub \vector, 1
+    .else
+    exception_stub \vector, 0
+    .endif
+.endm
+.set i, 0
+.rept 32
+    exception_stub_for %i
+    .set i, i + 1
+.endr
+
+exception_common:
+    push rax
+    push rbx
+    push rcx
+    push rdx
+    push rsi
+    push rdi
+    push rbp
+    push r8
+    push r9
+    push r10
+    push r11
+    push r12
+    push r13
+    push r14
+    push r15
+    cld
+    mov rdi, rsp
+    call {dispatch}
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rbp
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rbx
+    pop rax
+    add rsp, 16
+    iretq
+
+.section .rodata
+.balign 8
+exception_stubs:
+.macro exception_stub_address vector
+    .quad exception_\vector
+.endm
+.set i, 0
+.rept 32
+    exception_stub_address %i
+    .set i, i + 1
+.endr
+.noaltmacro
+.section .text
+"#,
+    dispatch = sym dispatch,
+);
+
+unsafe extern "C" {
+    #[link_name = "exception_stubs"]
+    static STUBS: [u64; VECTORS];
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Gate {
+    offset_low: u16,
+    selector: u16,
+    ist: u8,
+    attributes: u8,
+    offset_middle: u16,
+    offset_high: u32,
+    reserved: u32,
+}
+
+impl Gate {
+    const EMPTY: Self = Self {
+        offset_low: 0,
+        selector: 0,
+        ist: 0,
+        attributes: 0,
+        offset_middle: 0,
+        offset_high: 0,
+        reserved: 0,
+    };
+
+    fn interrupt(handler: u64, ist: u8) -> Self {
+        Self {
+            offset_low: handler as u16,
+            selector: gdt::KERNEL_CODE,
+            ist,
+            attributes: 0x8E, // present, ring 0, interrupt gate
+            offset_middle: (handler >> 16) as u16,
+            offset_high: (handler >> 32) as u32,
+            reserved: 0,
+        }
+    }
+}
+
+struct Idt(UnsafeCell<[Gate; VECTORS]>);
+
+// SAFETY: written once by `init`, then read only by hardware.
+unsafe impl Sync for Idt {}
+
+static IDT: Idt = Idt(UnsafeCell::new([Gate::EMPTY; VECTORS]));
+
+/// # Safety
+/// Must be called exactly once, after [`gdt::init`].
+pub unsafe fn init() {
+    let idt = IDT.0.get();
+    // SAFETY: the caller guarantees exclusive access; every handler address
+    // refers to a stub above, and the table is a static.
+    unsafe {
+        for (vector, (gate, stub)) in (*idt).iter_mut().zip(&STUBS).enumerate() {
+            let ist = match vector {
+                2 => gdt::IST_NMI,
+                8 => gdt::IST_DOUBLE_FAULT,
+                18 => gdt::IST_MACHINE_CHECK,
+                _ => 0,
+            };
+            *gate = Gate::interrupt(*stub, ist);
+        }
+        let pointer = TablePointer {
+            limit: size_of::<[Gate; VECTORS]>() as u16 - 1,
+            base: idt as u64,
+        };
+        asm!("lidt [{}]", in(reg) &pointer, options(readonly, nostack, preserves_flags));
+    }
+}
+
+static BREAKPOINTS: AtomicU64 = AtomicU64::new(0);
+
+/// Takes a breakpoint exception and confirms that execution resumed with
+/// register state intact.
+pub fn self_test() -> bool {
+    let before = BREAKPOINTS.load(Ordering::Relaxed);
+    let pattern = 0x5AFE_C0DE_1234_5678u64;
+    let mut value = pattern;
+    // SAFETY: the handler for vector 3 returns to the next instruction.
+    unsafe { asm!("int3", inout("r12") value) };
+    value = core::hint::black_box(value);
+    value == pattern && BREAKPOINTS.load(Ordering::Relaxed) == before + 1
+}
+
+fn name(vector: u64) -> &'static str {
+    match vector {
+        0 => "divide error",
+        1 => "debug",
+        2 => "non-maskable interrupt",
+        3 => "breakpoint",
+        4 => "overflow",
+        5 => "bound range exceeded",
+        6 => "invalid opcode",
+        7 => "device not available",
+        8 => "double fault",
+        10 => "invalid TSS",
+        11 => "segment not present",
+        12 => "stack-segment fault",
+        13 => "general protection fault",
+        14 => "page fault",
+        16 => "x87 floating-point error",
+        17 => "alignment check",
+        18 => "machine check",
+        19 => "SIMD floating-point error",
+        20 => "virtualization exception",
+        21 => "control protection exception",
+        29 => "VMM communication exception",
+        30 => "security exception",
+        _ => "reserved vector",
+    }
+}
+
+extern "C" fn dispatch(frame: &TrapFrame) {
+    if frame.vector == BREAKPOINT {
+        BREAKPOINTS.fetch_add(1, Ordering::Relaxed);
+        info!("cpu", "breakpoint at {:#x}, resuming", frame.rip);
+        return;
+    }
+    report(frame);
+    qemu::exit_if_requested(qemu::Outcome::Failure);
+    cpu::halt()
+}
+
+fn report(f: &TrapFrame) {
+    // Read first: a second fault while printing would overwrite it.
+    let cr2 = cpu::read_cr2();
+    error!(
+        "cpu",
+        "FATAL EXCEPTION {} ({}) error code {:#x}",
+        f.vector,
+        name(f.vector),
+        f.error_code
+    );
+    if f.vector == PAGE_FAULT {
+        let access = if f.error_code & 16 != 0 {
+            "instruction fetch"
+        } else if f.error_code & 2 != 0 {
+            "write"
+        } else {
+            "read"
+        };
+        let cause = if f.error_code & 1 != 0 {
+            "protection violation"
+        } else {
+            "page not mapped"
+        };
+        error!("cpu", "{access} at {cr2:#x}: {cause}");
+    }
+    error!(
+        "cpu",
+        "rip {:016x} cs  {:04x} rflags {:08x}", f.rip, f.cs, f.rflags
+    );
+    error!(
+        "cpu",
+        "rsp {:016x} ss  {:04x} cr3 {:016x}",
+        f.rsp,
+        f.ss,
+        cpu::read_cr3()
+    );
+    error!(
+        "cpu",
+        "rax {:016x} rbx {:016x} rcx {:016x}", f.rax, f.rbx, f.rcx
+    );
+    error!(
+        "cpu",
+        "rdx {:016x} rsi {:016x} rdi {:016x}", f.rdx, f.rsi, f.rdi
+    );
+    error!(
+        "cpu",
+        "rbp {:016x} r8  {:016x} r9  {:016x}", f.rbp, f.r8, f.r9
+    );
+    error!(
+        "cpu",
+        "r10 {:016x} r11 {:016x} r12 {:016x}", f.r10, f.r11, f.r12
+    );
+    error!(
+        "cpu",
+        "r13 {:016x} r14 {:016x} r15 {:016x}", f.r13, f.r14, f.r15
+    );
+    error!("cpu", "system halted");
+}

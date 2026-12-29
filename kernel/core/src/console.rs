@@ -1,0 +1,221 @@
+//! Text console drawn on a pixel surface.
+
+use crate::font::{self, GLYPH_HEIGHT, GLYPH_WIDTH};
+use core::fmt;
+
+const MAX_COLUMNS: usize = 200;
+const MAX_ROWS: usize = 120;
+/// Blank pixels, before scaling, around each glyph cell.
+const CELL_WIDTH: usize = GLYPH_WIDTH + 1;
+const CELL_HEIGHT: usize = GLYPH_HEIGHT + 3;
+const MARGIN: usize = 8;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Color {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+}
+
+pub const BACKGROUND: Color = Color {
+    r: 0x0B,
+    g: 0x10,
+    b: 0x1A,
+};
+/// 15:1 contrast against [`BACKGROUND`], above the WCAG AAA threshold of 7:1.
+pub const FOREGROUND: Color = Color {
+    r: 0xE6,
+    g: 0xEA,
+    b: 0xF0,
+};
+
+pub trait Surface {
+    fn width(&self) -> usize;
+    fn height(&self) -> usize;
+    /// Fills a rectangle. Implementations must clip to their bounds.
+    fn fill(&mut self, x: usize, y: usize, width: usize, height: usize, color: Color);
+}
+
+pub struct Console<S> {
+    surface: S,
+    scale: usize,
+    columns: usize,
+    rows: usize,
+    column: usize,
+    row: usize,
+    /// What is on screen, so scrolling never reads slow framebuffer memory.
+    cells: [[u8; MAX_COLUMNS]; MAX_ROWS],
+}
+
+impl<S: Surface> Console<S> {
+    /// `None` if the surface is too small for even one character.
+    pub fn new(mut surface: S) -> Option<Self> {
+        let (width, height) = (surface.width(), surface.height());
+        let scale = if width >= 1000 { 2 } else { 1 };
+        let fit = |pixels: usize, cell: usize, max: usize| {
+            (pixels.saturating_sub(2 * MARGIN) / (cell * scale)).min(max)
+        };
+        let columns = fit(width, CELL_WIDTH, MAX_COLUMNS);
+        let rows = fit(height, CELL_HEIGHT, MAX_ROWS);
+        if columns == 0 || rows == 0 {
+            return None;
+        }
+        surface.fill(0, 0, width, height, BACKGROUND);
+        Some(Self {
+            surface,
+            scale,
+            columns,
+            rows,
+            column: 0,
+            row: 0,
+            cells: [[b' '; MAX_COLUMNS]; MAX_ROWS],
+        })
+    }
+
+    fn set_cell(&mut self, column: usize, row: usize, byte: u8) {
+        if self.cells[row][column] == byte {
+            return;
+        }
+        self.cells[row][column] = byte;
+        let scale = self.scale;
+        let x = MARGIN + column * CELL_WIDTH * scale;
+        let y = MARGIN + row * CELL_HEIGHT * scale;
+        self.surface
+            .fill(x, y, CELL_WIDTH * scale, CELL_HEIGHT * scale, BACKGROUND);
+        for (dy, bits) in font::glyph(byte).iter().enumerate() {
+            for dx in 0..GLYPH_WIDTH {
+                if bits >> (GLYPH_WIDTH - 1 - dx) & 1 == 1 {
+                    self.surface
+                        .fill(x + dx * scale, y + dy * scale, scale, scale, FOREGROUND);
+                }
+            }
+        }
+    }
+
+    fn newline(&mut self) {
+        self.column = 0;
+        if self.row + 1 < self.rows {
+            self.row += 1;
+            return;
+        }
+        for row in 0..self.rows {
+            for column in 0..self.columns {
+                let below = if row + 1 < self.rows {
+                    self.cells[row + 1][column]
+                } else {
+                    b' '
+                };
+                self.set_cell(column, row, below);
+            }
+        }
+    }
+
+    fn put(&mut self, character: char) {
+        if character == '\n' {
+            return self.newline();
+        }
+        if self.column == self.columns {
+            self.newline();
+        }
+        let byte = match character {
+            ' '..='~' => character as u8,
+            _ => b'?',
+        };
+        self.set_cell(self.column, self.row, byte);
+        self.column += 1;
+    }
+}
+
+impl<S: Surface> fmt::Write for Console<S> {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        text.chars().for_each(|c| self.put(c));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::fmt::Write;
+
+    struct Memory {
+        width: usize,
+        height: usize,
+        lit: Vec<bool>,
+    }
+
+    impl Memory {
+        fn new(width: usize, height: usize) -> Self {
+            Self {
+                width,
+                height,
+                lit: vec![false; width * height],
+            }
+        }
+    }
+
+    impl Surface for Memory {
+        fn width(&self) -> usize {
+            self.width
+        }
+        fn height(&self) -> usize {
+            self.height
+        }
+        fn fill(&mut self, x: usize, y: usize, width: usize, height: usize, color: Color) {
+            // Stricter than the trait requires: the console must stay in bounds.
+            assert!(x + width <= self.width && y + height <= self.height);
+            for row in y..y + height {
+                for column in x..x + width {
+                    self.lit[row * self.width + column] = color == FOREGROUND;
+                }
+            }
+        }
+    }
+
+    fn line<S: Surface>(console: &Console<S>, row: usize) -> String {
+        let cells = &console.cells[row][..console.columns];
+        String::from_utf8(cells.to_vec()).unwrap().trim_end().into()
+    }
+
+    // 10 columns by 3 rows at scale 1.
+    fn small() -> Console<Memory> {
+        Console::new(Memory::new(76, 46)).unwrap()
+    }
+
+    #[test]
+    fn wraps_and_scrolls() {
+        let mut c = small();
+        assert_eq!((c.columns, c.rows), (10, 3));
+        c.write_str("0123456789ab\nsecond\nthird").unwrap();
+        assert_eq!(
+            [line(&c, 0), line(&c, 1), line(&c, 2)],
+            ["ab", "second", "third"]
+        );
+    }
+
+    #[test]
+    fn scrolled_pixels_match_a_fresh_render() {
+        let mut scrolled = small();
+        scrolled.write_str("gone\nA\nB\nC").unwrap();
+        let mut fresh = small();
+        fresh.write_str("A\nB\nC").unwrap();
+        assert!(scrolled.surface.lit == fresh.surface.lit);
+        assert!(fresh.surface.lit.contains(&true));
+    }
+
+    #[test]
+    fn unprintable_characters_become_question_marks() {
+        let mut c = small();
+        c.write_str("a\u{e9}\u{7}b").unwrap();
+        assert_eq!(line(&c, 0), "a??b");
+    }
+
+    #[test]
+    fn extreme_surface_sizes_are_handled() {
+        assert!(Console::new(Memory::new(10, 10)).is_none());
+        let mut c = Console::new(Memory::new(5000, 3000)).unwrap();
+        for _ in 0..130 {
+            c.write_str(&"x".repeat(MAX_COLUMNS + 1)).unwrap();
+        }
+    }
+}

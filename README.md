@@ -1,0 +1,44 @@
+# Ynot OS
+
+An independent operating system with its own boot loader and its own kernel. It is not a Linux distribution, an Android fork or a desktop theme.
+
+**Status: early prototype.** The kernel boots in the QEMU emulator, handles processor exceptions, enforces memory protections and manages physical memory. It has no processes, drivers, filesystem, network or user interface yet, and it has never been run on physical hardware.
+
+![Boot log of the Ynot OS kernel, captured from QEMU](docs/SNAPSHOTS/M01_BOOT/screen.png)
+
+## Try it
+
+Install the tools listed in the [build guide](docs/BUILD_GUIDE.md), then:
+
+```sh
+python tools/ynot.py run        # build and boot in a window
+python tools/ynot.py ci         # everything CI checks
+```
+
+> Do not write the image to a disk you care about, or boot it on a computer you depend on.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `boot/uefi` | UEFI boot loader |
+| `boot/protocol` | Versioned loader-to-kernel contract |
+| `boot/elf` | Strict kernel image parser |
+| `kernel/core` | Portable kernel logic, tested on the host |
+| `kernel/arch/x86_64` | x86-64 kernel: entry, exceptions, memory, devices |
+| `tools` | Build, image, emulator and test tooling (Python standard library only) |
+| `docs` | Architecture, decisions and evidence |
+
+There are no third-party code dependencies. Directories are added when they have real contents.
+
+## Documentation
+
+- [Vision](docs/VISION.md) and [roadmap](docs/ROADMAP.md)
+- [Architecture](docs/MASTER_ARCHITECTURE.md) and [kernel design](docs/KERNEL_DESIGN.md)
+- [Security architecture and threat model](docs/SECURITY_ARCHITECTURE.md)
+- [Hardware compatibility](docs/HARDWARE_COMPATIBILITY.md)
+- [Testing strategy](docs/TESTING_STRATEGY.md)
+- [Decision records](docs/DECISIONS/)
+- [Contributing](CONTRIBUTING.md) and [reporting a vulnerability](SECURITY.md)
+
+All rights are reserved for now; see [LICENSE](LICENSE).

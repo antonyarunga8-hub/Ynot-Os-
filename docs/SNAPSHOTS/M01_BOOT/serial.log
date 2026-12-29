@@ -1,0 +1,22 @@
+ynot-loader 0.1.0
+ynot-loader: kernel 46744 bytes, entry 0xffffffff80000000
+[info ] boot: Ynot OS kernel 0.1.0 (x86-64)
+[info ] boot: command line: ''
+[info ] cpu: AuthenticAMD "QEMU TCG CPU version 2.5+" family 6 model 6 stepping 3 (virtual machine)
+[info ] cpu: breakpoint at 0xffffffff80000cff, resuming
+[info ] cpu: exception handling self-test passed
+[info ] cpu: protections: write-protect on, smep on, smap on, umip on
+[info ] memory: lower half unmapped
+[info ] memory:   255300 KiB usable in 10 region(s)
+[info ] memory:      488 KiB loader+kernel in 2 region(s)
+[info ] memory:       72 KiB acpi-reclaimable in 1 region(s)
+[info ] memory:     2036 KiB acpi-nvs in 5 region(s)
+[info ] memory:     3352 KiB firmware-runtime in 4 region(s)
+[info ] memory: kernel image 172 KiB at physical 0xdd15000
+[info ] memory: frame allocator manages 63661 frames of 4 KiB
+[info ] memory: highest usable address 0xfef4000
+[info ] memory: frame self-test passed (257 frames)
+[info ] acpi: root pointer at 0xfe65014 (not parsed yet)
+[info ] video: framebuffer 1280x800 at 0x80000000
+[info ] boot: boot sequence complete
+[info ] boot: no scheduler yet: processor idle

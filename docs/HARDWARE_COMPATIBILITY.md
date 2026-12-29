@@ -1,0 +1,31 @@
+# Hardware compatibility
+
+A platform is listed as working only after a recorded test on it.
+
+## Platforms
+
+| Platform | State | Evidence |
+|---|---|---|
+| QEMU 11.2.0, `q35`, UEFI (edk2), x86-64 | Boots | [M01 snapshot](SNAPSHOTS/M01_BOOT/README.md) |
+| Any physical PC | **Never tested** | None |
+| ARM64 | Not started (M7) | None |
+| RISC-V | Not started | None |
+| Any phone or tablet | Not started (M7) | None |
+
+## Devices
+
+| Device | State |
+|---|---|
+| COM1 serial port (16550) | Output only, in QEMU |
+| UEFI linear framebuffer | Text output only, in QEMU |
+| Keyboard, mouse, touch | None |
+| Storage, USB, PCI enumeration | None |
+| Network, Wi-Fi, Bluetooth, cellular | None |
+| Graphics acceleration, audio, camera, sensors | None |
+| Power management | None. The ACPI root pointer is found but not read |
+
+## Requirements
+
+- x86-64 processor with no-execute support, running four-level paging
+- UEFI firmware, with Secure Boot off because the loader is not signed
+- A 32-bit RGB or BGR framebuffer, or a serial port, to see any output

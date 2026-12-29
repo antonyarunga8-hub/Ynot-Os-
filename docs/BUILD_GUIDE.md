@@ -1,0 +1,52 @@
+# Build guide
+
+## Tools
+
+| Tool | Version | Notes |
+|---|---|---|
+| Rust | 1.101.0 | Pinned in `rust-toolchain.toml`. `rustup` installs it, and the bare-metal targets, automatically |
+| Host linker | Any | Only for host unit tests. On Windows, the Visual Studio C++ Build Tools |
+| Python | 3.10 or later | Standard library only |
+| QEMU | 11.2.0 tested | Must include the edk2 UEFI firmware |
+
+Windows:
+
+```powershell
+winget install Rustlang.Rustup
+winget install SoftwareFreedomConservancy.QEMU
+```
+
+Ubuntu, as used by CI:
+
+```sh
+sudo apt-get install qemu-system-x86 ovmf
+```
+
+`tools/ynot.py` finds Cargo in `~/.cargo/bin` and QEMU in `C:\Program Files\qemu`, even when they are not on `PATH`.
+
+## Commands
+
+| Command | Result |
+|---|---|
+| `python tools/ynot.py build` | `build/ynot-os-x86_64.img`, a bootable GPT disk image |
+| `python tools/ynot.py run` | Builds and boots it in a QEMU window, with the kernel log in the terminal |
+| `python tools/ynot.py check` | Formatting, lints and unit tests |
+| `python tools/ynot.py boot-test` | Boot and fault-injection tests, with logs in `build/boot-tests/` |
+| `python tools/ynot.py repro` | Builds twice in different directories and compares the results |
+| `python tools/ynot.py snapshot FOLDER` | Captures a real screenshot, serial log and metadata |
+| `python tools/ynot.py ci` | `check`, `repro` and `boot-test` |
+
+Use the tool rather than plain `cargo build`. The loader and kernel need different targets, and a `RUSTFLAGS` variable in your environment would replace the kernel's linker settings.
+
+## Kernel command line
+
+Set by `\YNOT\CMDLINE.TXT` in the image. A normal build leaves it empty.
+
+| Option | Effect |
+|---|---|
+| `exit=qemu` | Reports the result through QEMU's debug-exit device. Never use it on real hardware |
+| `fault=NAME` | Triggers a deliberate fault. Exists only in `fault-injection` builds |
+
+## Troubleshooting
+
+- **"The paging file is too small"** or **"Cannot set up guest memory"**: Windows has run out of committable memory. Close some programs.

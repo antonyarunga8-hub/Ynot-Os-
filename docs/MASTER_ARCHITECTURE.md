@@ -1,0 +1,41 @@
+# Master architecture
+
+Only the lower layers exist today. The right-hand column is the honest state of each one.
+
+| Layer | Responsibility | State |
+|---|---|---|
+| Experience | Desktop, tablet and mobile shells, accessibility | Not started (M5, M7) |
+| Application platform | Runtime, SDK, packages, permissions | Not started (M6) |
+| System services | Files, network, audio, display, input, power, identity | Not started (M4) |
+| Kernel | Memory, scheduling, processes, IPC, drivers | Boot, exceptions and physical frames only |
+| Architecture layer | CPU-specific entry, paging, interrupts | x86-64 only |
+| Boot loader | Load, map and enter the kernel | Working on UEFI |
+
+## Structure
+
+```
+boot/uefi ──uses──► boot/elf
+    │
+    ├──uses──► boot/protocol ◄──uses── kernel/arch/x86_64 ──uses──► kernel/core
+    └──enters at run time──────────────────────►┘
+```
+
+- `kernel/core` contains no hardware access and no architecture-specific code. It runs, and is tested, on the host.
+- `kernel/arch/<cpu>` owns everything that depends on the processor. A new processor gets a sibling directory and its own kernel binary. One binary will not run everywhere.
+- `boot/protocol` is the only thing the loader and kernel share.
+
+The boundary between `core` and `arch` is currently a crate boundary, not a formal trait. A trait drawn up before a second architecture exists would be guesswork, so it will be extracted during the ARM64 port.
+
+## Kernel style
+
+A modular monolithic kernel, as set out in [ADR 0001](DECISIONS/0001-modular-monolithic-kernel.md). Subsystems talk through narrow interfaces, so that drivers and services can move into isolated processes later.
+
+## Boot sequence
+
+1. Firmware starts `\EFI\BOOT\BOOTX64.EFI`.
+2. The loader checks the processor, then reads `\YNOT\KERNEL.ELF` and `\YNOT\CMDLINE.TXT`.
+3. It validates the kernel, copies it to fresh memory and builds new page tables.
+4. It leaves boot services, records the final memory map and enters the kernel with interrupts masked.
+5. The kernel validates the hand-off, sets up logging and exception handling, and tests both.
+6. It removes the temporary low mapping, starts the frame allocator and tests it.
+7. It idles, because there is no scheduler yet.

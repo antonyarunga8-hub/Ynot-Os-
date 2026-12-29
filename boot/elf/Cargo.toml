@@ -1,0 +1,10 @@
+[package]
+name = "ynot-elf"
+description = "Strict ELF64 reader for Ynot OS kernel images"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

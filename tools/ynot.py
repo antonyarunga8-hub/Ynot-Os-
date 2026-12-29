@@ -1,0 +1,392 @@
+#!/usr/bin/env python3
+"""Ynot OS developer tool. Run `python tools/ynot.py --help`.
+
+Standard library only, and it never touches this computer's own disks or boot
+configuration: everything it writes is under build/ and target/.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import platform
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from image import build_image
+
+ROOT = Path(__file__).resolve().parent.parent
+BUILD = ROOT / "build"
+KERNEL_TARGET = "x86_64-unknown-none"
+LOADER_TARGET = "x86_64-unknown-uefi"
+READY = "boot: boot sequence complete"
+EXIT_SUCCESS, EXIT_FAILURE = 33, 35  # see kernel/arch/x86_64/src/qemu.rs
+
+
+class ToolError(Exception):
+    pass
+
+
+# --- Locating tools ---------------------------------------------------------
+
+def find_program(name: str, *folders: Path) -> str:
+    found = shutil.which(name)
+    for folder in folders:
+        found = found or shutil.which(name, path=str(folder))
+    if not found:
+        raise ToolError(f"{name} not found; see docs/BUILD_GUIDE.md")
+    return found
+
+
+def cargo() -> str:
+    return find_program("cargo", Path.home() / ".cargo" / "bin")
+
+
+def qemu() -> str:
+    return find_program("qemu-system-x86_64", Path(r"C:\Program Files\qemu"))
+
+
+def firmware() -> Path:
+    """UEFI firmware code.
+
+    No variable store is attached, so firmware settings live in memory and every
+    boot starts from the same state.
+    """
+    candidates = [
+        Path(qemu()).resolve().parent / "share" / "edk2-x86_64-code.fd",
+        Path("/usr/share/OVMF/OVMF_CODE_4M.fd"),
+        Path("/usr/share/OVMF/OVMF_CODE.fd"),
+        Path("/usr/share/qemu/edk2-x86_64-code.fd"),
+    ]
+    for code in candidates:
+        if code.exists():
+            return code
+    raise ToolError("UEFI firmware (edk2/OVMF) not found; see docs/BUILD_GUIDE.md")
+
+
+def run_cargo(*args: str, target_dir: Path | None = None) -> None:
+    env = os.environ.copy()
+    # Either variable would silently replace the flags in .cargo/config.toml.
+    env.pop("RUSTFLAGS", None)
+    env.pop("CARGO_ENCODED_RUSTFLAGS", None)
+    if target_dir:
+        env["CARGO_TARGET_DIR"] = str(target_dir)
+    print("$ cargo", *args, flush=True)
+    if subprocess.run([cargo(), *args], cwd=ROOT, env=env).returncode:
+        raise ToolError(f"cargo {args[0]} failed")
+
+
+# --- Building ---------------------------------------------------------------
+
+def build(target_dir: Path, faults: bool = False) -> tuple[bytes, bytes]:
+    """Returns the loader and kernel binaries."""
+    run_cargo("build", "--locked", "--release", "-p", "ynot-loader", "--target", LOADER_TARGET,
+              target_dir=target_dir)
+    features = ["--features", "fault-injection"] if faults else []
+    run_cargo("build", "--locked", "--release", "-p", "ynot-kernel", "--target", KERNEL_TARGET,
+              *features, target_dir=target_dir)
+    return ((target_dir / LOADER_TARGET / "release" / "ynot-loader.efi").read_bytes(),
+            (target_dir / KERNEL_TARGET / "release" / "ynot-kernel").read_bytes())
+
+
+def make_image(loader: bytes, kernel: bytes, cmdline: str) -> bytes:
+    return build_image({
+        "EFI": {"BOOT": {"BOOTX64.EFI": loader}},
+        "YNOT": {"KERNEL.ELF": kernel, "CMDLINE.TXT": cmdline.encode()},
+    })
+
+
+def release_image() -> tuple[Path, bytes, bytes]:
+    loader, kernel = build(ROOT / "target")
+    BUILD.mkdir(exist_ok=True)
+    path = BUILD / "ynot-os-x86_64.img"
+    path.write_bytes(make_image(loader, kernel, ""))
+    return path, loader, kernel
+
+
+# --- Running ----------------------------------------------------------------
+
+def qemu_command(image: Path, cpu: str, memory: str, machine: str = "q35") -> list[str]:
+    return [
+        qemu(), "-machine", machine,
+        # The default translation cache is 1 GiB, far more than this needs.
+        "-accel", "tcg,tb-size=64", "-cpu", cpu, "-m", memory, "-net", "none", "-no-reboot",
+        "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={quote(firmware())}",
+        "-drive", f"format=raw,snapshot=on,file={quote(image)}",
+        "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
+    ]
+
+
+def quote(path: Path) -> str:
+    return str(path).replace(",", ",,")
+
+
+def boot(image: bytes, cpu: str, memory: str, machine: str = "q35", until: str | None = None,
+         timeout: float = 120) -> tuple[int | None, str]:
+    """Boots an image headless. Returns (exit status, serial output).
+
+    With `until`, stops as soon as that text appears; the status is then None.
+    A timeout also gives None.
+    """
+    with tempfile.TemporaryDirectory(prefix="ynot-") as folder:
+        work = Path(folder)
+        (work / "disk.img").write_bytes(image)
+        serial = work / "serial.log"
+        command = qemu_command(work / "disk.img", cpu, memory, machine)
+        command += ["-display", "none", "-serial", f"file:{serial}"]
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL)
+        deadline = time.monotonic() + timeout
+        try:
+            while process.poll() is None and time.monotonic() < deadline:
+                if until and until in read_serial(serial):
+                    break
+                time.sleep(0.1)
+            status = process.poll()
+        finally:
+            process.kill()
+            process.wait()
+        return status, read_serial(serial)
+
+
+def read_serial(path: Path) -> str:
+    if not path.exists():
+        return ""
+    text = path.read_bytes().decode("utf-8", "replace").replace("\r", "")
+    # Firmware mixes terminal control sequences into its own output.
+    return re.sub(r"\x1b\[[0-9;=?]*[A-Za-z]", "", text)
+
+
+# --- Boot tests -------------------------------------------------------------
+
+PAGE_FAULT = "FATAL EXCEPTION 14 (page fault)"
+# Fault name -> text that must all appear in the diagnostic output.
+FAULTS = {
+    "panic": ["KERNEL PANIC at kernel", "requested by the command line"],
+    "divide": ["FATAL EXCEPTION 0 (divide error)"],
+    "invalid-opcode": ["FATAL EXCEPTION 6 (invalid opcode)"],
+    "null-read": [PAGE_FAULT, "read at 0x0: page not mapped"],
+    "identity-read": [PAGE_FAULT, "read at 0x", "page not mapped"],
+    "write-rodata": [PAGE_FAULT, "write at 0xffffffff8", "protection violation"],
+    "write-text": [PAGE_FAULT, "write at 0xffffffff8", "protection violation"],
+    "execute-stack": [PAGE_FAULT, "instruction fetch at 0xffffffff8", "protection violation"],
+    "execute-direct-map": [PAGE_FAULT, "instruction fetch at 0xffff8", "protection violation"],
+    "stack-overflow": ["FATAL EXCEPTION 8 (double fault)"],
+}
+HEALTHY = [
+    "exception handling self-test passed",
+    "lower half unmapped",
+    "frame self-test passed",
+    READY,
+]
+
+
+def boot_tests(repeat: int) -> None:
+    loader, kernel = build(ROOT / "target")
+    # A separate directory, so that a fault-injection kernel can never be
+    # mistaken for, or packaged as, the release one.
+    _, faulty = build(ROOT / "target" / "fault-injection", faults=True)
+    if b"requested by the command line" in kernel:
+        raise ToolError("fault injection is present in the release kernel")
+
+    cases = []
+
+    def case(name, kernel_bytes, cmdline, status, expected, cpu="qemu64", memory="256M",
+             machine="q35", until=None):
+        cases.append((name, make_image(loader, kernel_bytes, cmdline), cpu, memory, machine,
+                      status, expected, until))
+
+    for i in range(repeat):
+        case(f"boot {i + 1}/{repeat}", kernel, "exit=qemu", EXIT_SUCCESS, HEALTHY)
+    case("boot, all CPU features", kernel, "exit=qemu", EXIT_SUCCESS,
+         HEALTHY + ["smep on, smap on, umip on"], cpu="max")
+    # 256 MiB of the 512 MiB is placed above the 4 GiB boundary.
+    case("boot, RAM above 4 GiB", kernel, "exit=qemu", EXIT_SUCCESS,
+         HEALTHY + ["highest usable address 0x110000000"], memory="512M",
+         machine="q35,max-ram-below-4g=256M")
+    for name, expected in FAULTS.items():
+        case(f"fault: {name}", faulty, f"exit=qemu fault={name}", EXIT_FAILURE,
+             [*expected, "system halted"])
+    refused = "BOOT FAILED: kernel image rejected"
+    case("loader refuses truncated kernel", kernel[:5000], "", None, [refused], until=refused)
+    case("loader refuses non-kernel file", b"not a kernel" * 100, "", None, [refused],
+         until=refused)
+
+    logs = BUILD / "boot-tests"
+    shutil.rmtree(logs, ignore_errors=True)
+    logs.mkdir(parents=True)
+    results = []
+    for name, image, cpu, memory, machine, wanted, expected, until in cases:
+        started = time.monotonic()
+        status, output = boot(image, cpu, memory, machine, until)
+        missing = [text for text in expected if text not in output]
+        passed = status == wanted and not missing and "NOT STOPPED" not in output
+        seconds = round(time.monotonic() - started, 1)
+        log = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") + ".log"
+        (logs / log).write_text(output, encoding="utf-8")
+        results.append({"name": name, "passed": passed, "status": status, "expected": wanted,
+                        "missing": missing, "cpu": cpu, "memory": memory,
+                        "machine": machine, "seconds": seconds,
+                        "log": log})
+        print(f"{'PASS' if passed else 'FAIL'}  {name}  ({seconds}s)", flush=True)
+        if not passed:
+            print(f"      status {status}, expected {wanted}; missing {missing}\n"
+                  f"      log: build/boot-tests/{log}")
+
+    report = {**build_identity(loader, kernel), "results": results}
+    (BUILD / "boot-tests.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    failed = sum(not r["passed"] for r in results)
+    print(f"{len(results) - failed} of {len(results)} boot tests passed")
+    if failed:
+        raise ToolError(f"{failed} boot test(s) failed")
+
+
+# --- Evidence ---------------------------------------------------------------
+
+def output_of(*command: str) -> str | None:
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def build_identity(loader: bytes, kernel: bytes) -> dict:
+    commit = output_of("git", "rev-parse", "--verify", "HEAD")
+    dirty = bool(output_of("git", "status", "--porcelain"))
+    return {
+        "captured": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "commit": f"{commit}{' plus uncommitted changes' if dirty else ''}" if commit
+                  else "none (repository has no commits yet)",
+        "loader_sha256": hashlib.sha256(loader).hexdigest(),
+        "kernel_sha256": hashlib.sha256(kernel).hexdigest(),
+        "configuration": "release",
+        "target": "x86-64 UEFI",
+        "emulator": (output_of(qemu(), "--version") or "unknown").splitlines()[0],
+        "host": platform.system(),
+    }
+
+
+class Monitor:
+    """Minimal client for the QEMU machine protocol."""
+
+    def __init__(self, port: int) -> None:
+        self.connection = socket.create_connection(("127.0.0.1", port), timeout=30)
+        self.stream = self.connection.makefile("rw", encoding="utf-8")
+        self.stream.readline()  # greeting
+        self.execute("qmp_capabilities")
+
+    def execute(self, name: str, **arguments) -> None:
+        self.stream.write(json.dumps({"execute": name, "arguments": arguments}) + "\n")
+        self.stream.flush()
+        while line := self.stream.readline():
+            reply = json.loads(line)
+            if "error" in reply:
+                raise ToolError(f"QEMU {name}: {reply['error']['desc']}")
+            if "return" in reply:
+                return
+        raise ToolError("QEMU closed the monitor connection")
+
+
+def snapshot(folder: Path) -> None:
+    """Boots the release image and captures its real screen and serial log."""
+    image, loader, kernel = release_image()
+    folder.mkdir(parents=True, exist_ok=True)
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    with tempfile.TemporaryDirectory(prefix="ynot-") as temporary:
+        work = Path(temporary)
+        serial = work / "serial.log"
+        command = qemu_command(image, "max", "256M")
+        command += ["-display", "none", "-serial", f"file:{serial}",
+                    "-qmp", f"tcp:127.0.0.1:{port},server=on,wait=off"]
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL)
+        try:
+            deadline = time.monotonic() + 120
+            while "processor idle" not in read_serial(serial):
+                if process.poll() is not None or time.monotonic() > deadline:
+                    raise ToolError("the kernel did not finish booting:\n" + read_serial(serial))
+                time.sleep(0.2)
+            time.sleep(1)  # the screen is drawn after the serial line
+            Monitor(port).execute("screendump", filename=str(work / "screen.png"), format="png")
+            shutil.copyfile(work / "screen.png", folder / "screen.png")
+        finally:
+            process.kill()
+            process.wait()
+        log = read_serial(serial)
+    (folder / "serial.log").write_text(log[log.index("ynot-loader"):], encoding="utf-8",
+                                       newline="\n")
+    details = {**build_identity(loader, kernel), "cpu": "max", "memory": "256M"}
+    (folder / "metadata.json").write_text(json.dumps(details, indent=2) + "\n", encoding="utf-8",
+                                          newline="\n")
+    print(f"captured {folder}")
+
+
+# --- Checks -----------------------------------------------------------------
+
+def check() -> None:
+    run_cargo("fmt", "--all", "--check")
+    strict = ["--", "-D", "warnings"]
+    run_cargo("clippy", "--locked", "--all-targets", *strict)
+    run_cargo("clippy", "--locked", "-p", "ynot-loader", "--target", LOADER_TARGET, *strict)
+    run_cargo("clippy", "--locked", "-p", "ynot-kernel", "--target", KERNEL_TARGET, *strict)
+    run_cargo("clippy", "--locked", "-p", "ynot-kernel", "--target", KERNEL_TARGET,
+              "--features", "fault-injection", *strict)
+    run_cargo("test", "--locked")
+
+
+def reproducible() -> None:
+    """Builds twice from separate, empty directories and compares the images."""
+    digests = []
+    for attempt in ("first", "second-with-a-longer-path"):
+        with tempfile.TemporaryDirectory(prefix=f"ynot-{attempt}-") as folder:
+            image = make_image(*build(Path(folder)), "")
+            digests.append(hashlib.sha256(image).hexdigest())
+    if digests[0] != digests[1]:
+        raise ToolError(f"builds differ: {digests[0]} and {digests[1]}")
+    print(f"reproducible: image sha256 {digests[0]}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Build, run and test Ynot OS.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("build", help="build the bootable disk image")
+    commands.add_parser("run", help="build and boot in a QEMU window (serial log on stdout)")
+    commands.add_parser("check", help="formatting, lints and unit tests")
+    tests = commands.add_parser("boot-test", help="boot and fault-injection tests in QEMU")
+    tests.add_argument("--repeat", type=int, default=3, help="number of plain boots (default 3)")
+    capture = commands.add_parser("snapshot", help="capture a real screenshot and serial log")
+    capture.add_argument("folder", type=Path)
+    commands.add_parser("repro", help="verify that builds are reproducible")
+    commands.add_parser("ci", help="check, repro and boot-test")
+    args = parser.parse_args()
+
+    if args.command == "build":
+        path, *_ = release_image()
+        print(f"built {path}")
+    elif args.command == "run":
+        path, *_ = release_image()
+        subprocess.run([*qemu_command(path, "max", "512M"), "-serial", "stdio"])
+    elif args.command == "check":
+        check()
+    elif args.command == "boot-test":
+        boot_tests(args.repeat)
+    elif args.command == "snapshot":
+        snapshot(args.folder)
+    elif args.command == "repro":
+        reproducible()
+    elif args.command == "ci":
+        check()
+        reproducible()
+        boot_tests(3)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except ToolError as error:
+        sys.exit(f"error: {error}")

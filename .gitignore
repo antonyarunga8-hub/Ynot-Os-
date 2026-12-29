@@ -1,0 +1,11 @@
+/target/
+/build/
+__pycache__/
+*.pyc
+
+# Signing material must never enter the repository.
+*.pem
+*.key
+*.p12
+*.pfx
+.env*

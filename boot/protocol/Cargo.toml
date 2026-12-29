@@ -1,0 +1,10 @@
+[package]
+name = "ynot-boot-protocol"
+description = "Versioned hand-off contract between the Ynot OS loader and kernel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

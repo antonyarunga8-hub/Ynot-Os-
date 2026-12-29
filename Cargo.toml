@@ -1,0 +1,40 @@
+[workspace]
+resolver = "3"
+members = [
+    "boot/protocol",
+    "boot/elf",
+    "boot/uefi",
+    "kernel/core",
+    "kernel/arch/x86_64",
+]
+# The portable crates build and test on the host. The loader and the kernel
+# need their own targets, so use `python tools/ynot.py build` for those.
+default-members = ["boot/protocol", "boot/elf", "kernel/core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+publish = false
+
+[workspace.dependencies]
+ynot-boot-protocol = { path = "boot/protocol" }
+ynot-elf = { path = "boot/elf" }
+ynot-kernel-core = { path = "kernel/core" }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
+
+[profile.release]
+panic = "abort"
+opt-level = 2
+codegen-units = 1
+# An arithmetic overflow in a kernel is a bug to report, not to wrap silently.
+overflow-checks = true
+
+[profile.dev]
+panic = "abort"
