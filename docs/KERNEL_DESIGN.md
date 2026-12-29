@@ -98,6 +98,16 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - PCI devices are found by following bridges from bus 0. Each bus is visited once, so faulty bridges cannot cause a loop.
 - Discovery only reads. It does not change any device.
 
+### Drivers (`keyboard.rs`, `virtio_block.rs`, `ioapic.rs`)
+
+- Drivers run in the kernel, by [ADR 0009](DECISIONS/0009-where-drivers-run.md). Each has a thread that talks to one program over an ordinary channel, so the program cannot tell where the driver runs. `abi/src/devices.rs` defines the messages.
+- `init` gets the device channels. If a device is missing, its channel is already closed.
+- Interrupt handlers only store what cannot wait and wake the driver's thread, which then runs at once unless a lock is held.
+- Older devices interrupt through the I/O APIC. PCI devices use MSI-X, because routing their older interrupt lines would need an ACPI interpreter.
+- **Failure:** a device that is missing or misbehaves at boot is logged, and the system runs without it. A disk that does not finish a request within five seconds is reset, so that it cannot write to memory later, and its channel closes.
+- Keys arrive with their position and their character on a US keyboard. If nobody reads them, the kernel keeps 64 bytes and drops the rest.
+- The disk is read-only, handles one request at a time, and returns at most 1 KiB for each.
+
 ### Locks (`sync.rs`)
 
 | Lock | While held | Use |
@@ -120,5 +130,7 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - The direct map covers device memory and reserved ranges with ordinary cache attributes and relies on firmware's MTRR settings. That is fine in QEMU but must be revisited before testing on real hardware.
 - ACPI tables are copied when they are read, but the originals are not reclaimed.
 - Only the first 256 bytes of PCI configuration space are reachable. That is enough for the drivers planned so far.
+- A driver serves one program at a time. Only the first virtio disk is used, and the disk that the system starts from has no driver.
+- Only US keyboard layout. No mouse, and no USB apart from keyboards that firmware presents as PS/2.
 - Only one processor is used, however many ACPI reports.
 - Processors that start in five-level paging mode are refused.

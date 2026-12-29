@@ -120,6 +120,46 @@ pub fn scan(space: &impl ConfigSpace) -> Vec<Function> {
     found
 }
 
+/// The capabilities of a function, as identifiers and offsets.
+pub fn capabilities(space: &impl ConfigSpace, address: Address) -> Vec<(u8, u8)> {
+    const HAS_LIST: u32 = 1 << 20;
+    /// As many as fit, so that a damaged list cannot loop.
+    const MOST: usize = (256 - 64) / 4;
+    let mut found = Vec::new();
+    if space.read(address, 4) & HAS_LIST == 0 {
+        return found;
+    }
+    let mut offset = space.read(address, 0x34) as u8 & !3;
+    while offset >= 0x40 && found.len() < MOST {
+        let header = space.read(address, offset);
+        found.push((header as u8, offset));
+        offset = (header >> 8) as u8 & !3;
+    }
+    found
+}
+
+/// The physical address in a memory base address register. `None` if there is
+/// no such register, or if it is unset or for I/O ports.
+pub fn bar(space: &impl ConfigSpace, address: Address, index: u8) -> Option<u64> {
+    const IO: u32 = 1;
+    const WIDE: u32 = 0b100;
+    if index > 5 {
+        return None;
+    }
+    let register = 0x10 + index * 4;
+    let low = space.read(address, register);
+    if low & IO != 0 {
+        return None;
+    }
+    let high = match low & 0b110 {
+        WIDE if index < 5 => space.read(address, register + 4),
+        0 => 0,
+        _ => return None,
+    };
+    let base = (high as u64) << 32 | (low & !0xF) as u64;
+    (base != 0).then_some(base)
+}
+
 fn class(space: &impl ConfigSpace, address: Address) -> (u8, u8) {
     let register = space.read(address, 8);
     ((register >> 24) as u8, (register >> 16) as u8)
@@ -135,7 +175,7 @@ mod tests {
     use std::collections::HashMap;
 
     #[derive(Default)]
-    struct Simulated(HashMap<(u8, u8, u8), [u32; 16]>);
+    struct Simulated(HashMap<(u8, u8, u8), [u32; 64]>);
 
     impl ConfigSpace for Simulated {
         fn read(&self, a: Address, offset: u8) -> u32 {
@@ -146,8 +186,8 @@ mod tests {
     }
 
     impl Simulated {
-        fn add(&mut self, at: (u8, u8, u8), class: u16, header: u8) -> &mut [u32; 16] {
-            let mut registers = [0; 16];
+        fn add(&mut self, at: (u8, u8, u8), class: u16, header: u8) -> &mut [u32; 64] {
+            let mut registers = [0; 64];
             registers[0] = 0x1234_8086;
             registers[2] = (class as u32) << 16;
             registers[3] = (header as u32) << 16;
@@ -204,6 +244,43 @@ mod tests {
         s.add((0, 0, 2), 0x0600, 0);
         s.add((2, 7, 0), 0x0300, 0);
         assert_eq!(s.found(), ["00:00.0", "00:00.2", "02:07.0"]);
+    }
+
+    #[test]
+    fn reads_capabilities_without_looping() {
+        let at = Address {
+            bus: 0,
+            device: 1,
+            function: 0,
+        };
+        let mut s = Simulated::default();
+        let device = s.add((0, 1, 0), 0x0100, 0);
+        device[1] = 1 << 20;
+        device[0x34 / 4] = 0x40;
+        device[0x40 / 4] = 0x5009;
+        device[0x50 / 4] = 0x0011;
+        assert_eq!(capabilities(&s, at), [(9, 0x40), (0x11, 0x50)]);
+        // Points back to the start.
+        s.0.get_mut(&(0, 1, 0)).unwrap()[0x50 / 4] = 0x4011;
+        assert_eq!(capabilities(&s, at).len(), 48);
+        s.0.get_mut(&(0, 1, 0)).unwrap()[1] = 0;
+        assert_eq!(capabilities(&s, at), []);
+    }
+
+    #[test]
+    fn reads_base_addresses_of_each_kind() {
+        let at = Address {
+            bus: 0,
+            device: 1,
+            function: 0,
+        };
+        let mut s = Simulated::default();
+        let device = s.add((0, 1, 0), 0x0100, 0);
+        device[4..10].copy_from_slice(&[0xC001, 0xFEB0_0000, 0x000C, 0x0000_0070, 0, 0x0004]);
+        let bars = [0, 1, 2, 3, 4, 5, 6, 255].map(|index| bar(&s, at, index));
+        assert_eq!(bars[..3], [None, Some(0xFEB0_0000), Some(0x70_0000_0000)]);
+        // The upper half of a wide one is not a register of its own.
+        assert_eq!(bars[4..], [None; 4]);
     }
 
     #[test]

@@ -49,7 +49,8 @@ SMEP and SMAP are a second line of defence for mistakes in the kernel. The tests
 - No stack canaries.
 - Heap checks catch accidents. They use a fixed key, so they would not stop an attacker who can already write to kernel memory.
 - **No mitigations for speculative-execution attacks.** The kernel stays mapped while programs run, so on processors with flaws such as Meltdown a program could read all memory.
-- No IOMMU protection against malicious devices.
+- No IOMMU protection against malicious devices. A device, or a bug in a driver, can write to any memory.
+- Drivers run in the kernel and are trusted completely.
 - No encryption, user identity, secure update or audit log.
 
 ## Threat model

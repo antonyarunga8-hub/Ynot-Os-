@@ -14,6 +14,7 @@ mod font;
 pub mod frames;
 pub mod handles;
 pub mod heap;
+pub mod keyboard;
 pub mod pci;
 pub mod scheduler;
 pub mod sync;

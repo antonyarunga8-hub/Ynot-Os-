@@ -3,7 +3,7 @@
 use crate::sync::KernelLock;
 use crate::thread::{self, Completion, UserStart};
 use crate::user_space::UserSpace;
-use crate::{error, info};
+use crate::{error, info, keyboard, virtio_block};
 use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -38,7 +38,7 @@ pub struct Endpoint {
 }
 
 impl Endpoint {
-    fn pair() -> (Self, Self) {
+    pub fn pair() -> (Self, Self) {
         let channel = Arc::new(KernelLock::new(Channel::new()));
         let end = |side| Self {
             channel: channel.clone(),
@@ -61,6 +61,11 @@ impl Endpoint {
             }
             thread::block();
         }
+    }
+
+    /// Whether the other end is open. If so, the caller is woken when it closes.
+    pub fn watch(&self) -> bool {
+        self.channel.lock().watch(self.side, thread::current())
     }
 
     pub fn receive(&self, limit: usize) -> Result<Box<[u8]>, Error> {
@@ -147,10 +152,10 @@ fn load(file: &[u8]) -> Result<(UserSpace, u64), Error> {
 }
 
 /// Starts a program. `give` runs only once nothing can fail any more, and
-/// returns the object that becomes the program's first handle.
+/// returns the objects that become the program's first handles, in order.
 fn start(
     name: &str,
-    give: impl FnOnce() -> Option<Object>,
+    give: impl FnOnce() -> Vec<Object>,
 ) -> Result<Arc<Completion<ExitStatus>>, Error> {
     let archive = *PROGRAMS.lock();
     let (name, file) = archive.and_then(|a| a.find(name)).ok_or(Error::NotFound)?;
@@ -171,12 +176,18 @@ fn start(
         ended: ended.clone(),
     };
     let prepared = thread::prepare(name).map_err(|_| Error::OutOfMemory)?;
-    let argument = give().and_then(|object| process.handles.lock().insert(object).ok());
+    let mut argument = NO_HANDLE;
+    for object in give() {
+        // A new table has room for far more than anyone gives.
+        if let Ok(handle) = process.handles.lock().insert(object) {
+            argument = argument.min(handle);
+        }
+    }
     let start = UserStart {
         entry,
         // As after a call instruction, which is what compiled code expects.
         stack: STACK_TOP - 8,
-        argument: argument.unwrap_or(NO_HANDLE) as u64,
+        argument: argument as u64,
     };
     prepared.launch(process, start);
     Ok(ended)
@@ -229,7 +240,9 @@ impl Process {
         }
         // Only this process's one thread uses the table, so there is still room
         // afterwards, and `give` is still there.
-        let ended = start(name, || self.handles.lock().remove(give))?;
+        let ended = start(name, || {
+            self.handles.lock().remove(give).into_iter().collect()
+        })?;
         let inserted = self.handles.lock().insert(Object::Process(ended));
         inserted.map_err(|_| Error::LimitReached)
     }
@@ -260,8 +273,22 @@ pub fn install(archive: Archive<'static>) {
     *PROGRAMS.lock() = Some(archive);
 }
 
-/// Runs the first program, which alone gets the right to start others, and
-/// waits for it to end.
+/// Starts a kernel thread that runs a driver, and returns a program's end of
+/// the channel to it. The program cannot tell where the driver runs.
+fn connect(name: &'static str, serve: fn(Endpoint)) -> Result<Object, Error> {
+    let (client, driver) = Endpoint::pair();
+    thread::spawn(name, move || serve(driver)).map_err(|_| Error::OutOfMemory)?;
+    Ok(Object::Endpoint(Arc::new(client)))
+}
+
+/// Runs the first program and waits for it to end. It alone gets the right to
+/// start others, and access to devices.
 pub fn run_init() -> Result<ExitStatus, Error> {
-    Ok(start("init", || Some(Object::Launcher))?.wait())
+    // In the order that `ynot_abi::devices::init` promises.
+    let handles = Vec::from([
+        Object::Launcher,
+        connect("keyboard", keyboard::serve)?,
+        connect("disk", virtio_block::serve)?,
+    ]);
+    Ok(start("init", || handles)?.wait())
 }

@@ -3,7 +3,9 @@
 #![no_std]
 #![no_main]
 
+use ynot_user::abi::devices::init;
 use ynot_user::abi::{Error, ExitStatus};
+use ynot_user::devices::disk_capacity;
 use ynot_user::{Handle, channel, close, print, receive, send, start, wait};
 
 ynot_user::program!(main);
@@ -17,6 +19,10 @@ fn main(launcher: Option<Handle>) -> u32 {
     match talk_to_echo(launcher) {
         Ok(true) => {
             print!("echo service answered {} messages", MESSAGES.len());
+            match disk_capacity(Handle(init::DISK)) {
+                Ok(sectors) => print!("disk has {sectors} sectors"),
+                Err(problem) => print!("disk: {problem:?}"),
+            }
             0
         }
         Ok(false) => 2,

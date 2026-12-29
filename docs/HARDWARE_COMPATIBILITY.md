@@ -6,7 +6,7 @@ A platform is listed as working only after a recorded test on it.
 
 | Platform | State | Evidence |
 |---|---|---|
-| QEMU 11.2.0, `q35`, UEFI (edk2), x86-64 | Boots | [M04 snapshot](SNAPSHOTS/M04_DEVICES/README.md) |
+| QEMU 11.2.0, `q35`, UEFI (edk2), x86-64 | Boots | [M04 snapshot](SNAPSHOTS/M04_DRIVERS/README.md) |
 | Any physical PC | **Never tested** | None |
 | ARM64 | Not started (M7) | None |
 | RISC-V | Not started | None |
@@ -19,9 +19,12 @@ A platform is listed as working only after a recorded test on it.
 | COM1 serial port (16550) | Output only, in QEMU |
 | Local APIC timer, x2APIC and memory-mapped | Working, in QEMU |
 | UEFI linear framebuffer | Text output only, in QEMU |
-| Keyboard, mouse, touch | None |
-| PCI devices | Found and listed, in QEMU (`q35` and `pc` machines). None has a driver |
-| Storage, USB | None |
+| PS/2 keyboard, US layout | Working, in QEMU |
+| Mouse, touch, USB input | None |
+| PCI devices | Found and listed, in QEMU (`q35` and `pc` machines) |
+| I/O APIC | Working, in QEMU |
+| Virtio disk | Read-only, in QEMU |
+| SATA, NVMe and USB storage | None |
 | Network, Wi-Fi, Bluetooth, cellular | None |
 | Graphics acceleration, audio, camera, sensors | None |
 | Power management | None. ACPI tables are read, but not for power |

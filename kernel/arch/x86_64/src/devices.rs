@@ -1,7 +1,7 @@
 //! Discovers what the machine contains: ACPI tables and PCI devices.
 
-use crate::cpu;
 use crate::sync::KernelLock;
+use crate::{cpu, ioapic, keyboard, virtio_block};
 use crate::{error, info};
 use ynot_boot_protocol::{BootInfo, MemoryKind, MemoryRegion};
 use ynot_kernel_core::acpi::{PhysicalMemory, Tables};
@@ -37,41 +37,54 @@ impl PhysicalMemory for FirmwareMemory<'_> {
 
 /// The original way to reach PCI configuration space: an address port and a
 /// data port. It covers the first 256 bytes of each function, on every chipset.
-struct ConfigPorts;
+pub struct Ports;
 
 /// An access takes two steps, which must not be interleaved.
-static CONFIG: KernelLock<ConfigPorts> = KernelLock::new(ConfigPorts);
+static ACCESS: KernelLock<()> = KernelLock::new(());
 
 const CONFIG_ADDRESS: u16 = 0xCF8;
 const CONFIG_DATA: u16 = 0xCFC;
 
-impl ConfigSpace for KernelLock<ConfigPorts> {
+fn selector(address: Address, offset: u8) -> u32 {
+    1 << 31
+        | (address.bus as u32) << 16
+        | (address.device as u32 & 31) << 11
+        | (address.function as u32 & 7) << 8
+        | offset as u32 & 0xFC
+}
+
+impl ConfigSpace for Ports {
     fn read(&self, address: Address, offset: u8) -> u32 {
-        let selector = 1 << 31
-            | (address.bus as u32) << 16
-            | (address.device as u32 & 31) << 11
-            | (address.function as u32 & 7) << 8
-            | offset as u32 & 0xFC;
-        let _ports = self.lock();
+        let _access = ACCESS.lock();
         // SAFETY: these ports belong to the PCI host bridge, and reading
         // configuration space does not affect memory.
         unsafe {
-            cpu::out32(CONFIG_ADDRESS, selector);
+            cpu::out32(CONFIG_ADDRESS, selector(address, offset));
             cpu::in32(CONFIG_DATA)
         }
     }
 }
 
-/// Logs what is there. A machine without readable tables still works, because
-/// nothing depends on them yet.
+/// For drivers, which must own the device and know what the register does.
+pub fn write_config(address: Address, offset: u8, value: u32) {
+    let _access = ACCESS.lock();
+    // SAFETY: as for reading, given what callers promise.
+    unsafe {
+        cpu::out32(CONFIG_ADDRESS, selector(address, offset));
+        cpu::out32(CONFIG_DATA, value);
+    }
+}
+
+/// Finds the machine's devices and starts the ones that have drivers. The
+/// system runs without any of them, so problems are only logged.
 pub fn discover(info: &BootInfo, regions: &[MemoryRegion]) {
     let memory = FirmwareMemory { info, regions };
     match Tables::load(&memory, info.rsdp_phys) {
-        Ok(tables) => describe(&tables),
+        Ok(tables) => use_tables(&tables),
         Err(_) if info.rsdp_phys == 0 => info!("acpi", "no ACPI 2.0 tables"),
         Err(error) => error!("acpi", "tables rejected: {error:?}"),
     }
-    let functions = pci::scan(&CONFIG);
+    let functions = pci::scan(&Ports);
     info!("pci", "{} device functions", functions.len());
     for f in &functions {
         info!(
@@ -83,9 +96,19 @@ pub fn discover(info: &BootInfo, regions: &[MemoryRegion]) {
             f.kind()
         );
     }
+
+    match keyboard::init() {
+        Ok(()) => info!("keyboard", "ready"),
+        Err(problem) => error!("keyboard", "not available: {problem}"),
+    }
+    match virtio_block::init(&functions) {
+        Ok(Some(sectors)) => info!("disk", "virtio, {} KiB, read-only", sectors / 2),
+        Ok(None) => info!("disk", "no supported disk"),
+        Err(problem) => error!("disk", "not available: {problem}"),
+    }
 }
 
-fn describe(tables: &Tables) {
+fn use_tables(tables: &Tables) {
     info!(
         "acpi",
         "{} tables, {} rejected",
@@ -103,4 +126,8 @@ fn describe(tables: &Tables) {
         model.io_apics.len(),
         model.overrides.len()
     );
+    // SAFETY: called once, with this machine's tables.
+    if let Err(problem) = unsafe { ioapic::init(model) } {
+        error!("acpi", "device interrupts are not available: {problem}");
+    }
 }

@@ -103,6 +103,9 @@ class Binaries:
     def archive(self) -> bytes:
         return build_archive({name: self.programs[name] for name in PROGRAMS})
 
+    def hardware_archive(self) -> bytes:
+        return build_archive({"init": self.programs["hardware"]})
+
     def test_archive(self) -> bytes:
         """`init` is replaced by a program that attacks the kernel."""
         return build_archive({
@@ -128,7 +131,7 @@ def build(target_dir: Path) -> Binaries:
     folder = target_dir / KERNEL_TARGET / "release"
     return Binaries(
         (target_dir / LOADER_TARGET / "release" / "ynot-loader.efi").read_bytes(), kernel,
-        {name: (folder / name).read_bytes() for name in [*PROGRAMS, "isolation", "attack"]})
+        {name: (folder / name).read_bytes() for name in [*PROGRAMS, "isolation", "attack", "hardware"]})
 
 
 def make_image(loader: bytes, kernel: bytes, archive: bytes, cmdline: str) -> bytes:
@@ -164,8 +167,13 @@ def quote(path: Path) -> str:
 
 
 def boot(image: bytes, cpu: str, memory: str, machine: str = "q35", until: str | None = None,
-         timeout: float = 120, devices: tuple[str, ...] = ()) -> tuple[int | None, str]:
+         timeout: float = 120, devices: tuple[str, ...] = (),
+         disk: bytes | None = None, typing: tuple[str, str] | None = None,
+         ) -> tuple[int | None, str]:
     """Boots an image headless. Returns (exit status, serial output).
+
+    `disk` is attached as a virtio disk. `typing` is a text to wait for and the
+    keys to press then, as QEMU key names with combinations joined by "-".
 
     With `until`, stops as soon as that text appears; the status is then None.
     A timeout also gives None.
@@ -176,18 +184,48 @@ def boot(image: bytes, cpu: str, memory: str, machine: str = "q35", until: str |
         serial = work / "serial.log"
         command = qemu_command(work / "disk.img", cpu, memory, machine)
         command += ["-display", "none", "-serial", f"file:{serial}", *devices]
+        if disk is not None:
+            (work / "extra.img").write_bytes(disk)
+            command += ["-drive", f"if=none,id=extra,format=raw,snapshot=on,"
+                                  f"file={quote(work / 'extra.img')}",
+                        "-device", "virtio-blk-pci,drive=extra"]
+        if typing:
+            port = free_port()
+            command += ["-qmp", f"tcp:127.0.0.1:{port},server=on,wait=off"]
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL)
         deadline = time.monotonic() + timeout
         try:
             while process.poll() is None and time.monotonic() < deadline:
                 if until and until in read_serial(serial):
                     break
+                if typing and typing[0] in read_serial(serial):
+                    press_keys(Monitor(port), typing[1])
+                    typing = None
                 time.sleep(0.1)
             status = process.poll()
         finally:
             process.kill()
             process.wait()
         return status, read_serial(serial)
+
+
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def press_keys(monitor: "Monitor", keys: str) -> None:
+    for combination in keys.split():
+        monitor.execute("send-key", keys=[{"type": "qcode", "data": key}
+                                          for key in combination.split("-")])
+        time.sleep(0.2)  # QEMU holds each key for a tenth of a second
+
+
+def disk_pattern(sectors: int) -> bytes:
+    """Checked by user/programs/src/bin/hardware.rs."""
+    return b"".join((i * 0x9E37_79B9_7F4A_7C15 % 2**64).to_bytes(8, "little")
+                    for i in range(sectors * 64))
 
 
 def read_serial(path: Path) -> str:
@@ -235,6 +273,7 @@ HEALTHY = [
     "scheduler self-test passed",
     " tables, 0 rejected",
     "1 I/O APIC(s)",
+    "keyboard: ready",
     "[user ] init: echo service answered 3 messages",
     "init finished",
     READY,
@@ -252,7 +291,9 @@ ISOLATED = [
     "init finished",
     READY,
 ]
-FORBIDDEN = ["NOT STOPPED", "ISOLATION FAILED", "\n[info ] boot: forged"]
+FORBIDDEN = ["NOT STOPPED", "ISOLATION FAILED", "HARDWARE FAILED", "keyboard: not available",
+             "disk: not available", "interrupts are not available",
+             "\n[info ] boot: forged"]
 
 
 def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> None:
@@ -272,9 +313,10 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
     cases = []
 
     def case(name, kernel_bytes, cmdline, status, expected, cpu="qemu64", memory="256M",
-             machine="q35", until=None, archive=binaries.archive(), devices=()):
+             machine="q35", until=None, archive=binaries.archive(), devices=(),
+             disk=None, typing=None):
         cases.append((name, kernel_bytes, archive, cmdline, cpu, memory, machine, status, expected,
-                      until, devices))
+                      until, devices, disk, typing))
 
     for i in range(repeat):
         case(f"boot {i + 1}/{repeat}", kernel, "exit=qemu", EXIT_SUCCESS, HEALTHY)
@@ -289,7 +331,8 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
     case("hundreds of short-lived threads", faulty, "exit=qemu stress=threads", EXIT_SUCCESS,
          HEALTHY + ["stress test passed (400 threads)"])
     case("programs started again and again", faulty, "exit=qemu stress=processes", EXIT_SUCCESS,
-         HEALTHY + ["stress test passed (20 runs)"])
+         HEALTHY + ["disk has 2048 sectors", "stress test passed (20 runs)"],
+         disk=disk_pattern(2048))
     # The release kernel, with hostile programs. With and without the processor
     # features that separate the kernel's memory further.
     for cpu in ("qemu64", "max"):
@@ -313,11 +356,21 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
     case("devices behind a bridge, two processors", kernel, "exit=qemu", EXIT_SUCCESS,
          HEALTHY + ["2 processor(s)", "8086:29c0 host bridge", "8086:2922 SATA storage",
                     "1b36:000c PCI bridge", "[info ] pci: 01:00.0 1af4:1041 network",
-                    "1af4:1042 storage"],
+                    "1af4:1042 storage", "disk: virtio, 1024 KiB",
+                    "[user ] init: disk has 2048 sectors"],
          devices=("-smp", "2", "-device", "pcie-root-port,id=bridge1,bus=pcie.0",
                   "-device", "virtio-net-pci,bus=bridge1",
                   "-drive", "if=none,id=extra,format=raw,file.driver=null-co,file.size=1M",
                   "-device", "virtio-blk-pci,drive=extra,disable-legacy=on,bus=pcie.0"))
+    # Interrupts reach the keyboard and the disk differently in each mode.
+    for cpu in ("max", "qemu64,-x2apic"):
+        case(f"typing and disk reads, {cpu}", kernel, "exit=qemu", EXIT_SUCCESS,
+             ["keyboard: ready", "disk: virtio, 1024 KiB, read-only",
+              "[user ] init: read 2048 sectors correctly", "[user ] init: typed 'Ynot OS-1!'",
+              "init finished", READY],
+             cpu=cpu, archive=binaries.hardware_archive(), disk=disk_pattern(2048),
+             typing=("waiting for a typed line",
+                     "shift-y n o t spc shift-o shift-s minus 1 shift-1 ret"))
     # 256 MiB of the 512 MiB is placed above the 4 GiB boundary.
     case("boot, RAM above 4 GiB", kernel, "exit=qemu", EXIT_SUCCESS,
          HEALTHY + ["highest usable address 0x110000000"], memory="512M",
@@ -339,11 +392,12 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
     logs.mkdir(parents=True)
     results = []
     for (name, kernel_bytes, archive, cmdline, cpu, memory, machine, wanted, expected,
-         until, devices) in cases:
+         until, devices, disk, typing) in cases:
         started = time.monotonic()
         # Images are 64 MiB each, so only one exists at a time.
         image = make_image(loader, kernel_bytes, archive, cmdline)
-        status, output = boot(image, cpu, memory, machine, until, devices=devices)
+        status, output = boot(image, cpu, memory, machine, until, devices=devices, disk=disk,
+                              typing=typing)
         missing = [text for text in expected if text not in output]
         passed = status == wanted and not missing and not any(bad in output for bad in FORBIDDEN)
         seconds = round(time.monotonic() - started, 1)
@@ -419,17 +473,18 @@ def snapshot(folder: Path) -> None:
     """Boots the release image and captures its real screen and serial log."""
     image, binaries = release_image()
     # Taken before the evidence itself makes the working tree look modified.
-    details = {**build_identity(binaries), "cpu": "max", "memory": "256M"}
+    details = {**build_identity(binaries), "cpu": "max", "memory": "256M",
+               "devices": "1 MiB virtio disk"}
     folder.mkdir(parents=True, exist_ok=True)
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
+    port = free_port()
     with tempfile.TemporaryDirectory(prefix="ynot-") as temporary:
         work = Path(temporary)
         serial = work / "serial.log"
         command = qemu_command(image, "max", "256M")
         command += ["-display", "none", "-serial", f"file:{serial}",
-                    "-qmp", f"tcp:127.0.0.1:{port},server=on,wait=off"]
+                    "-qmp", f"tcp:127.0.0.1:{port},server=on,wait=off",
+                    "-drive", "if=none,id=extra,format=raw,file.driver=null-co,file.size=1M",
+                    "-device", "virtio-blk-pci,drive=extra"]
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL)
         try:
             deadline = time.monotonic() + 120
@@ -474,7 +529,7 @@ def reproducible() -> Binaries:
             binaries = build(Path(folder))
             # The test programs are not in the image, but must not vary either.
             image = make_image(binaries.loader, binaries.kernel, binaries.archive(), "")
-            image += binaries.test_archive()
+            image += binaries.test_archive() + binaries.hardware_archive()
             digests.append(hashlib.sha256(image).hexdigest())
     if digests[0] != digests[1]:
         raise ToolError(f"builds differ: {digests[0]} and {digests[1]}")
