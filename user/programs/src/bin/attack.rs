@@ -8,7 +8,9 @@ use core::hint::black_box;
 use core::ptr::{addr_of, addr_of_mut};
 use ynot_programs::churn;
 use ynot_user::abi::{Error, MAX_LOG, MAX_MESSAGE, NO_HANDLE, STACK_TOP, call};
-use ynot_user::{Handle, channel, close, log, raw_call, receive, send};
+use ynot_user::{
+    Handle, channel, close, log, poll, raw_call, receive, receive_handle, send, stop, wait,
+};
 
 ynot_user::program!(main);
 
@@ -87,6 +89,19 @@ fn attack(channel: Handle, seed: u8, name: &str) -> u32 {
             "spin" => loop {
                 asm!("pause");
             },
+            // For being stopped in every state that a program can be in.
+            "call-forever" => loop {
+                let _ = close(Handle(999));
+            },
+            "send-forever" => while send(channel, b"more").is_ok() {},
+            // Tries to clear the screen and to erase what others wrote.
+            "draw" => {
+                let _ = send(channel, b"\x0C\x08\x08drawn\x1B[2J");
+                return 0;
+            }
+            "poll-forever" => drop(poll(&[channel])),
+            "wait-forever" => return with_process(channel, |p| wait(p).map(drop)),
+            "stop-self" => return with_process(channel, stop),
             "system-calls" => return bad_system_calls(channel),
             "alignment-flag" => return alignment_flag(),
             "wild-stack" => return wild_stack(),
@@ -101,6 +116,16 @@ fn attack(channel: Handle, seed: u8, name: &str) -> u32 {
         }
     }
     93
+}
+
+/// Uses a process handle that arrives in a message. Says so if it gets past it.
+fn with_process(channel: Handle, action: fn(Handle) -> Result<(), Error>) -> u32 {
+    let Ok((_, Some(process))) = receive_handle(channel, &mut [0; 8]) else {
+        return 94;
+    };
+    let _ = action(process);
+    let _ = send(channel, b"still here");
+    95
 }
 
 /// The address of something in read-only data.
@@ -192,6 +217,8 @@ fn bad_system_calls(channel: Handle) -> u32 {
     };
     let none = NO_HANDLE as u64;
     let cases = [
+        // The first number after the last call.
+        (call::TIME + 1, [0; 4], Error::UnknownCall),
         (1000, [0; 4], Error::UnknownCall),
         (u64::MAX, [u64::MAX; 4], Error::UnknownCall),
         // Reading memory that is not the program's.
@@ -218,18 +245,35 @@ fn bad_system_calls(channel: Handle) -> u32 {
         (call::RECEIVE, [own, code, 16, 0], Error::BadAddress),
         (call::RECEIVE, [own, good, u64::MAX, 0], Error::TooLong),
         // Handles it does not have, or of the wrong kind.
-        (call::SEND, [closed, good, 1, 0], Error::BadHandle),
-        (call::SEND, [none, good, 1, 0], Error::BadHandle),
-        (call::SEND, [1 << 32 | own, good, 1, 0], Error::BadHandle),
+        (call::SEND, [closed, good, 1, none], Error::BadHandle),
+        (call::SEND, [none, good, 1, none], Error::BadHandle),
+        (call::SEND, [1 << 32 | own, good, 1, none], Error::BadHandle),
         (call::RECEIVE, [77, good, 16, 0], Error::BadHandle),
         (call::CLOSE, [closed, 0, 0, 0], Error::BadHandle),
         (call::CLOSE, [none, 0, 0, 0], Error::BadHandle),
         (call::WAIT, [own, 0, 0, 0], Error::BadHandle),
+        (call::STOP, [own, 0, 0, 0], Error::BadHandle),
+        (call::STOP, [none, 0, 0, 0], Error::BadHandle),
         // Starting a program without the right to.
         (call::START, [own, good, 0, none], Error::BadHandle),
         (call::START, [0, good, 4, none], Error::BadHandle),
-        (call::SEND, [open, good, 1, 0], Error::Closed),
+        (call::LOAD, [own, good, none, 0], Error::BadHandle),
+        (call::LOAD, [none, good, none, 0], Error::BadHandle),
+        (call::SEND, [open, good, 1, none], Error::Closed),
         (call::RECEIVE, [open, good, 16, 0], Error::Closed),
+        // Giving away what it does not have, or an end through itself.
+        (call::SEND, [own, good, 1, 77], Error::BadHandle),
+        (call::SEND, [own, good, 1, 1 << 32], Error::BadHandle),
+        (call::SEND, [own, good, 1, own], Error::BadHandle),
+        (
+            call::TRY_SEND,
+            [own, DIRECT_MAP, 1, none],
+            Error::BadAddress,
+        ),
+        // Waiting for a list that is not the program's memory, or too long.
+        (call::POLL, [KERNEL_IMAGE, 4, 0, 0], Error::BadAddress),
+        (call::POLL, [good, 65, 0, 0], Error::TooLong),
+        (call::POLL, [good, 1 << 62, 0, 0], Error::TooLong),
     ];
     for (index, (number, arguments, expected)) in cases.into_iter().enumerate() {
         // SAFETY: `buffer` is the only valid memory among the arguments.

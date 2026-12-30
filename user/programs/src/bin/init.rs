@@ -1,30 +1,29 @@
-//! The first program. It starts the echo service, checks that they can talk,
-//! and ends. It will start the system's real services once there are any.
+//! The first program. It starts the file service, shows what is on the system
+//! volume, loads a program from there and checks that they can talk. Then it
+//! starts the network service and the console, and ends when the console does.
 #![no_std]
 #![no_main]
 
+use core::ptr::addr_of_mut;
 use ynot_user::abi::devices::init;
+use ynot_user::abi::files::{FileError, Kind, MAX_FILE_NAME};
 use ynot_user::abi::{Error, ExitStatus};
-use ynot_user::devices::disk_capacity;
-use ynot_user::{Handle, channel, close, print, receive, send, start, wait};
+use ynot_user::files::{entry, load_program, mount, open, read_start};
+use ynot_user::{Handle, channel, close, print, receive, send, send_handle, start, wait};
 
 ynot_user::program!(main);
 
 const MESSAGES: [&str; 3] = ["hello", "", "from another address space"];
 
+/// Holds a program file while it is loaded. Too large for the stack.
+static mut PROGRAM: [u8; 256 << 10] = [0; 256 << 10];
+
 fn main(launcher: Option<Handle>) -> u32 {
     let Some(launcher) = launcher else {
         return 1;
     };
-    match talk_to_echo(launcher) {
-        Ok(true) => {
-            print!("echo service answered {} messages", MESSAGES.len());
-            match disk_capacity(Handle(init::DISK)) {
-                Ok(sectors) => print!("disk has {sectors} sectors"),
-                Err(problem) => print!("disk: {problem:?}"),
-            }
-            0
-        }
+    match run(launcher) {
+        Ok(true) => 0,
         Ok(false) => 2,
         Err(error) => {
             print!("failed: {error:?}");
@@ -33,9 +32,59 @@ fn main(launcher: Option<Handle>) -> u32 {
     }
 }
 
-fn talk_to_echo(launcher: Handle) -> Result<bool, Error> {
+/// Returns whether every program behaved. A machine without a system volume, or
+/// with a damaged one, is worth reporting but works.
+fn run(launcher: Handle) -> Result<bool, Error> {
+    let (root, theirs) = channel()?;
+    let service = start(launcher, "files", Some(theirs))?;
+    let mut good = true;
+    match mount(root, Handle(init::DISK)).and_then(|()| show(root)) {
+        Ok(()) => {
+            good = talk_to_echo(launcher, root)?;
+            let (network, service) = start_network(launcher, root)?;
+            run_console(launcher, root, network)?;
+            if let Some(service) = service {
+                good &= wait(service)? == ExitStatus::Exited(0);
+            }
+        }
+        Err(problem) => print!("no system volume: {problem:?}"),
+    }
+    close(root)?;
+    Ok(wait(service)? == ExitStatus::Exited(0) && good)
+}
+
+fn show(root: Handle) -> Result<(), FileError> {
+    let mut name = [0; MAX_FILE_NAME];
+    for index in 0.. {
+        match entry(root, index, &mut name) {
+            Ok((info, name)) if info.kind == Kind::File => {
+                print!("volume: {name}, {} bytes", info.length)
+            }
+            Ok((info, name)) => print!("volume: {name}/, {} entries", info.length),
+            Err(FileError::NotFound) => break,
+            Err(error) => return Err(error),
+        }
+    }
+    let mut text = [0; 128];
+    let length = read_start(root, "welcome.txt", &mut text)?;
+    print!("{}", text[..length].trim_ascii_end().escape_ascii());
+    Ok(())
+}
+
+fn talk_to_echo(launcher: Handle, root: Handle) -> Result<bool, Error> {
+    // SAFETY: this program has one thread, and no other reference exists while
+    // this one is used.
+    let buffer = unsafe { &mut *addr_of_mut!(PROGRAM) };
     let (ours, theirs) = channel()?;
-    let echo = start(launcher, "echo", Some(theirs))?;
+    let echo = match load_program(launcher, root, "programs/echo", "echo", buffer, theirs) {
+        Ok(echo) => echo,
+        Err(problem) => {
+            print!("echo could not be loaded: {problem:?}");
+            close(ours)?;
+            close(theirs)?;
+            return Ok(true);
+        }
+    };
     let mut buffer = [0; 64];
     for message in MESSAGES {
         send(ours, message.as_bytes())?;
@@ -44,5 +93,72 @@ fn talk_to_echo(launcher: Handle) -> Result<bool, Error> {
         }
     }
     close(ours)?;
+    print!("echo service answered {} messages", MESSAGES.len());
     Ok(wait(echo)? == ExitStatus::Exited(0))
+}
+
+/// Gives the network card to the network service. Returns a channel to the
+/// service, which is closed if there is none, and its process.
+fn start_network(launcher: Handle, root: Handle) -> Result<(Handle, Option<Handle>), Error> {
+    // SAFETY: as in `talk_to_echo`.
+    let buffer = unsafe { &mut *addr_of_mut!(PROGRAM) };
+    let (ours, theirs) = channel()?;
+    let path = "programs/network";
+    match load_program(launcher, root, path, "network", buffer, theirs) {
+        Ok(service) => {
+            // Fails only if the service has ended, which its clients notice.
+            let _ = send_handle(ours, b"", Handle(init::NETWORK));
+            Ok((ours, Some(service)))
+        }
+        Err(problem) => {
+            print!("the network service could not be loaded: {problem:?}");
+            close(theirs)?;
+            Ok((ours, None))
+        }
+    }
+}
+
+/// Gives the console everything that a person at the keyboard may use, and waits
+/// for it to end.
+fn run_console(launcher: Handle, root: Handle, network: Handle) -> Result<(), Error> {
+    // SAFETY: as in `talk_to_echo`.
+    let buffer = unsafe { &mut *addr_of_mut!(PROGRAM) };
+    // Its own handle, because `run` closes the other one.
+    let directory = match open(root, "") {
+        Ok(directory) => directory,
+        Err(problem) => {
+            print!("the console cannot have the volume: {problem:?}");
+            return close(network);
+        }
+    };
+    let (ours, theirs) = channel()?;
+    let path = "programs/console";
+    let console = match load_program(launcher, root, path, "console", buffer, theirs) {
+        Ok(console) => console,
+        Err(problem) => {
+            print!("the console could not be loaded: {problem:?}");
+            close(directory)?;
+            close(network)?;
+            close(ours)?;
+            return close(theirs);
+        }
+    };
+    let handles = [
+        launcher,
+        Handle(init::KEYBOARD),
+        Handle(init::SCREEN),
+        directory,
+        network,
+    ];
+    for handle in handles {
+        // Fails only if the console has ended, which is reported below.
+        if send_handle(ours, b"", handle).is_err() {
+            close(handle)?;
+        }
+    }
+    let status = wait(console)?;
+    if status != ExitStatus::Exited(0) {
+        print!("the console ended: {status:?}");
+    }
+    close(ours)
 }

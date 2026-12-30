@@ -7,6 +7,9 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+ynot-console.workspace = true
+ynot-fs.workspace = true
+ynot-net.workspace = true
 ynot-user.workspace = true
 
 [lints]

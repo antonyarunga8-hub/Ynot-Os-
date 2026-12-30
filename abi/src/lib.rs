@@ -8,6 +8,8 @@
 #![forbid(unsafe_code)]
 
 pub mod devices;
+pub mod files;
+pub mod network;
 
 pub const VECTOR: u8 = 0x80;
 
@@ -19,9 +21,17 @@ pub mod call {
     pub const LOG: u64 = 1;
     /// () -> both ends of a new channel: one handle in each 32-bit half.
     pub const CHANNEL: u64 = 2;
-    /// (endpoint, address, length). Waits while the channel is full.
+    /// (endpoint, address, length, handle to give or [`NO_HANDLE`]). Waits while
+    /// the channel is full. The given handle moves with the message, but stays
+    /// if the call fails.
+    ///
+    /// [`NO_HANDLE`]: super::NO_HANDLE
     pub const SEND: u64 = 3;
-    /// (endpoint, address, capacity) -> length. Waits for a message.
+    /// (endpoint, address, capacity) -> length in the low 32 bits, and the
+    /// handle that came with the message or [`NO_HANDLE`] in the high ones.
+    /// Waits for a message.
+    ///
+    /// [`NO_HANDLE`]: super::NO_HANDLE
     pub const RECEIVE: u64 = 4;
     /// (handle).
     pub const CLOSE: u64 = 5;
@@ -34,14 +44,54 @@ pub mod call {
     ///
     /// [`ExitStatus`]: super::ExitStatus
     pub const WAIT: u64 = 7;
+    /// (address of 32-bit handles, count, milliseconds) -> a bit for each that is
+    /// ready. Waits until one is, or until the time is over, which gives zero.
+    /// [`FOREVER`] is no limit. A channel is ready if receiving from it would not wait, and
+    /// a process once it has ended. A bad handle counts as ready too, so adding
+    /// one makes this return at once.
+    ///
+    /// [`FOREVER`]: super::FOREVER
+    pub const POLL: u64 = 8;
+    /// As [`SEND`], but fails instead of waiting.
+    pub const TRY_SEND: u64 = 9;
+    /// (launcher, address of a [`ProgramFile`], handle to give or [`NO_HANDLE`])
+    /// -> process. As [`START`], but with a program from the caller's memory.
+    ///
+    /// [`NO_HANDLE`]: super::NO_HANDLE
+    /// [`ProgramFile`]: super::ProgramFile
+    pub const LOAD: u64 = 10;
+    /// (process). Ends it, whatever it is doing. Returns at once; use [`WAIT`]
+    /// to know when it has ended. Does nothing if it already has.
+    pub const STOP: u64 = 11;
+    /// () -> milliseconds since the system started.
+    pub const TIME: u64 = 12;
+}
+
+/// Describes a program to load, which must follow the same rules as the ones in
+/// the boot archive.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct ProgramFile {
+    /// 1 to 16 lower-case letters, digits and hyphens.
+    pub name_address: u64,
+    pub name_length: u64,
+    pub address: u64,
+    /// At most [`MAX_PROGRAM`].
+    pub length: u64,
 }
 
 /// Stands for "none" where a handle is optional.
 pub const NO_HANDLE: u32 = u32::MAX;
 
+/// No limit on how long to wait.
+pub const FOREVER: u64 = u64::MAX;
+
 pub const MAX_LOG: usize = 200;
 pub const MAX_MESSAGE: usize = 1024;
 pub const MAX_NAME: usize = 16;
+pub const MAX_POLL: usize = 64;
+/// The largest program file that can be loaded.
+pub const MAX_PROGRAM: usize = 1 << 20;
 
 /// Where a program's segments may be placed. Everything outside is refused.
 pub const PROGRAM_START: u64 = 0x40_0000;
@@ -79,8 +129,12 @@ errors! {
     LimitReached = 6,
     OutOfMemory = 7,
     NotFound = 8,
-    /// The program file was rejected.
+    /// The program file or its name was rejected.
     BadProgram = 9,
+    /// The channel end holds an unread handle, so it cannot be sent.
+    Busy = 10,
+    /// The call would have to wait.
+    WouldWait = 11,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,23 +142,29 @@ pub enum ExitStatus {
     Exited(u32),
     /// Stopped by the kernel after this processor exception.
     Faulted(u8),
+    /// Ended by a program that holds a handle to it.
+    Stopped,
 }
 
 const FAULTED: u64 = 1 << 32;
+const STOPPED: u64 = 2 << 32;
 
 impl ExitStatus {
     pub fn encode(self) -> u64 {
         match self {
             Self::Exited(code) => code as u64,
             Self::Faulted(vector) => FAULTED | vector as u64,
+            Self::Stopped => STOPPED,
         }
     }
 
     pub fn decode(value: u64) -> Self {
-        if value & FAULTED == 0 {
-            Self::Exited(value as u32)
-        } else {
+        if value & STOPPED != 0 {
+            Self::Stopped
+        } else if value & FAULTED != 0 {
             Self::Faulted(value as u8)
+        } else {
+            Self::Exited(value as u32)
         }
     }
 }
@@ -120,6 +180,7 @@ mod tests {
             ExitStatus::Exited(u32::MAX),
             ExitStatus::Faulted(0),
             ExitStatus::Faulted(14),
+            ExitStatus::Stopped,
         ] {
             assert_eq!(ExitStatus::decode(status.encode()), status);
         }
@@ -128,9 +189,9 @@ mod tests {
     #[test]
     fn error_codes_round_trip_and_zero_is_success() {
         assert_eq!(Error::from_code(0), None);
-        for code in 1..=9 {
+        for code in 1..=11 {
             assert_eq!(Error::from_code(code).unwrap() as u64, code);
         }
-        assert_eq!(Error::from_code(10), None);
+        assert_eq!(Error::from_code(12), None);
     }
 }

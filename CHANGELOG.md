@@ -18,15 +18,30 @@
 - Locks that are safe with preemption and with interrupts. Blocking while holding one is detected.
 - Fault reports name the thread that was running.
 - Processes: programs that run in user mode, each in its own address space. One that faults is stopped without affecting anything else.
-- Eight system calls, a handle table for each process, and message channels between processes.
+- System calls, a handle table for each process, and message channels between processes.
 - A program archive in the boot image (boot protocol version 2), and the first programs: `init` and `echo`.
 - A test image in which a hostile program attacks the release kernel.
 - Device discovery: ACPI tables for processors and interrupt routing, and a list of PCI devices.
 - PS/2 keyboard driver and read-only virtio disk driver, which programs use through channels.
 - Device interrupts through the I/O APIC and MSI-X.
-- Architecture documentation and decision records 0001 to 0009.
+- Handles in messages, waiting for several channels at once, and sending without waiting.
+- A read-only volume format with a checksum in every sector, and a file service that runs as an isolated program.
+- Loading programs from the system volume. The boot image now holds only `init` and the file service.
+- Stopping a program from outside, whatever it is doing.
+- A text console: list and show files, run programs, and stop them with Ctrl+C.
+- A sample program, `primes`.
+- A [review of M4](docs/REVIEWS/M04.md), which found that networking was still missing.
+- A common interface for PCI drivers, a virtio network driver, and time limits when waiting.
+- A network service that runs as an isolated program: DHCP, ARP, IPv4, ping and UDP. The console has `network` and `ping`.
+- Architecture documentation and decision records 0001 to 0016.
+
+### Changed
+
+- The boot tests wait until QEMU listens for commands. Before, those that type at the console could not run on Linux.
+- `poll` takes a time limit.
 
 ### Security
 
 - Programs cannot use vector, floating-point, protection-key or segment-base instructions, because the kernel does not save that state.
+- Programs cannot claim the memory that the kernel may still need.
 - The kernel image is no longer reachable through the writable direct map.

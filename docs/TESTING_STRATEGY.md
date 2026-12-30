@@ -4,14 +4,19 @@ Tests run the actual operating system. Compiling is not evidence that something 
 
 | Level | What it covers | Where |
 |---|---|---|
-| Unit | Portable logic, on the host | `abi`, `boot/protocol`, `boot/elf`, `kernel/core`, `kernel/arch/x86_64/paging` |
-| Randomised | Corrupted kernel headers, program archives and ACPI tables; every pair of keyboard bytes; the frame allocator, page tables, heap and scheduling policy under random use | Same crates |
+| Unit | Portable logic, on the host | `abi`, `boot/protocol`, `boot/elf`, `kernel/core`, `kernel/arch/x86_64/paging`, `user/console`, `user/fs`, `user/net` |
+| Randomised | Corrupted kernel headers, program archives and ACPI tables; network frames; every pair of keyboard bytes; a volume with each of its bytes changed in turn; the frame allocator, page tables, heap and scheduling policy under random use | Same crates |
 | Boot | The release kernel, repeated, with minimal and full CPU features, both APIC modes, RAM above 4 GiB, an older chipset, and devices behind a PCI bridge | `tools/ynot.py boot-test` |
 | Fault injection | Twenty deliberate faults, each of which must be stopped and reported | Same |
 | Stress | Every free frame is taken and overwritten, then the kernel must still work. This would expose memory reclaimed while still in use. Separately, 400 short-lived threads allocate, sleep and compute, and `init` runs 20 times without losing a page | Same |
 | Isolation | A hostile program makes 28 attacks on the release kernel while another never gives up the processor. See [security](SECURITY_ARCHITECTURE.md#isolation-of-programs) | Same |
 | Bad programs | Damaged archives, and an `init` that is missing, invalid, misplaced or failing | Same |
 | Devices | A program reads every sector of a disk with known contents, tries bad requests, then checks a line typed on the keyboard. Runs with both interrupt modes | Same |
+| File service | Listing and reading files of awkward sizes, paths that try to escape, bad requests, a client that never reads its answers, more clients than fit, four programs reading at once, and a damaged sector. Separately, a missing disk, a blank disk, a damaged volume, a disk that reports errors, and one that stops answering at boot or while the console is in use | Same |
+| Network | The network service and a second machine written in Python (`tools/peer.py`): getting an address after a lost message, datagrams of many sizes, every port in use, a client that never reads, and an [attack](SECURITY_ARCHITECTURE.md#network-service). Both interrupt modes. Separately, the console with QEMU's own network, on a silent network, and without a card | Same |
+| Program files | Programs loaded from a volume, and files that are damaged, invalid, too large, hostile or greedy for memory | Same |
+| Stopping programs | In every state that a program can be in, more of them than can exist at once, and 20 times over without losing a page | Same |
+| Console | A whole session at an emulated keyboard: every command, mistakes, Ctrl+C on a waiting and on a busy program, and programs that crash, flood the screen or try to erase it. What the screen shows is read from its pixels. Also on a small screen, without a keyboard, without a screen, and with a kernel crash | Same |
 | Loader rejection | Truncated and invalid kernels | Same |
 | Reproducibility | Two builds in different directories give identical images | `tools/ynot.py repro` |
 
@@ -25,10 +30,18 @@ Isolation tests are checked too. When they were written, protections were remove
 - switching the address space, and the kernel stack, between threads
 - the ban on floating-point and vector instructions. Vector instructions are blocked by two settings, and the test notices only when both are gone.
 
-The device test was checked in the same way: it fails if the keyboard's interrupt or the disk's is cut off.
+The device test was checked in the same way: it fails if the keyboard's interrupt or the disk's is cut off. So were the file service and handles in messages, by removing one protection at a time: dropping silent clients, closing unwanted handles, checking checksums, both rules about channel ends on their way, and closing unread handles. For program files: the launcher check, the ban on kernel addresses, and the memory kept for the kernel. The first version of that last test did not notice, and was corrected.
+
+Stopping was checked by removing each of the four places that make it work: the check after an interrupt, the check while waiting, the check after a system call, and the wake. A fifth check, before a program first runs, only ends it sooner, and no test depends on it.
+
+The console was checked by removing, in turn: stopping on Ctrl+C, cleaning program output, keeping the log off the screen, and giving the screen back after the console and in a crash.
+
+The network was checked by breaking ten things in turn: waking the driver, giving buffers back to the card, its length limit, time limits, waiting for slow clients, closing ports, fragments, the UDP checksum, packets for others, and believing unasked ARP answers (on the host and in the system). The first version missed two, the length limit and the checksum, and the attack was extended until it noticed them.
 
 ## Not covered yet
 
+- Real networks. The service has only met QEMU's network and our own test machine.
+- Renewing or losing an address in the running system. Only unit tests cover that.
 - Physical hardware of any kind.
 - Coverage-guided fuzzing. The randomised tests use fixed seeds.
 - Performance. There is nothing meaningful to measure yet.

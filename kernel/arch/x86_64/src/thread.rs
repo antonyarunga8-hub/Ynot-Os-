@@ -10,6 +10,8 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::arch::naked_asm;
 use core::ptr;
+use ynot_abi::ExitStatus;
+use ynot_kernel_core::name::Name;
 use ynot_kernel_core::scheduler::{Scheduler, ThreadId};
 
 /// What a new thread does first.
@@ -26,7 +28,7 @@ pub struct UserStart {
 }
 
 struct Thread {
-    name: &'static str,
+    name: Name,
     /// Saved stack pointer. Meaningful only while the thread is not running.
     stack_pointer: u64,
     entry: Option<Entry>,
@@ -80,8 +82,12 @@ unsafe extern "C" fn switch_stacks(save: *mut u64, restore: u64) {
     )
 }
 
+fn kernel_name(name: &'static str) -> Name {
+    Name::new(name.as_bytes()).expect("a valid name in the kernel's own code")
+}
+
 impl Thread {
-    fn new(name: &'static str, entry: Option<Entry>) -> Result<Box<Self>, OutOfMemory> {
+    fn new(name: Name, entry: Option<Entry>) -> Result<Box<Self>, OutOfMemory> {
         let stack = Stack::new().ok_or(OutOfMemory)?;
         // What `switch_stacks` pops: six registers, then the return address.
         // One more word keeps the stack aligned as at an ordinary function
@@ -111,9 +117,12 @@ extern "C" fn thread_start() -> ! {
     unsafe { cpu::enable_interrupts() };
     match entry {
         Some(Entry::Kernel(work)) => work(),
-        // SAFETY: `launch` gave this thread a process, whose tables are loaded,
-        // and the switch set up the stack for coming back.
-        Some(Entry::User(start)) => unsafe { enter_user(start.entry, start.stack, start.argument) },
+        Some(Entry::User(start)) => {
+            exit_if_stopped();
+            // SAFETY: `launch` gave this thread a process, whose tables are
+            // loaded, and the switch set up the stack for coming back.
+            unsafe { enter_user(start.entry, start.stack, start.argument) }
+        }
         None => unreachable!("thread without an entry"),
     }
     exit()
@@ -205,21 +214,21 @@ fn assert_may_block() {
 pub unsafe fn init() -> Result<(), OutOfMemory> {
     let mut policy = Scheduler::new();
     let boot = Box::new(Thread {
-        name: "boot",
+        name: kernel_name("boot"),
         stack_pointer: 0,
         entry: None,
         stack: None,
         process: None,
     });
     let idle = Thread::new(
-        "idle",
+        kernel_name("idle"),
         Some(Entry::Kernel(Box::new(|| {
             loop {
                 cpu::wait_for_interrupt();
             }
         }))),
     )?;
-    let reaper = Thread::new("reaper", Some(Entry::Kernel(Box::new(reap))))?;
+    let reaper = Thread::new(kernel_name("reaper"), Some(Entry::Kernel(Box::new(reap))))?;
     let reaper_id = policy.add();
     let table = BTreeMap::from([
         (policy.current(), boot),
@@ -269,18 +278,35 @@ impl<T: Copy> Completion<T> {
         }
     }
 
+    /// Whether the result is there. If not, `caller` is woken when it is.
+    pub fn poll(&self, caller: ThreadId) -> bool {
+        let mut state = self.0.lock();
+        let ready = state.0.is_some();
+        if !ready {
+            state.1 = Some(caller);
+        }
+        ready
+    }
+
+    /// For kernel threads.
     pub fn wait(&self) -> T {
+        self.wait_for_program()
+            .expect("only programs can be stopped")
+    }
+
+    /// `None` if the running program is stopped first.
+    pub fn wait_for_program(&self) -> Option<T> {
         loop {
             {
                 let mut state = self.0.lock();
                 if let Some(result) = state.0 {
-                    return result;
+                    return Some(result);
                 }
                 state.1 = Some(current());
             }
             // If the result arrives right here, the wake stays pending and this
             // returns at once.
-            block();
+            block_unless_stopped(None).ok()?;
         }
     }
 }
@@ -305,38 +331,69 @@ pub fn spawn(
         work();
         signal.finish(());
     }));
-    add(Thread::new(name, Some(entry))?);
+    add(Thread::new(kernel_name(name), Some(entry))?);
     Ok(JoinHandle(finished))
 }
 
-fn add(thread: Box<Thread>) {
+fn add(thread: Box<Thread>) -> ThreadId {
     with_threads(|t| {
         let id = t.policy.add();
         t.table.insert(id, thread);
         // So that exiting never has to allocate.
         let missing = t.table.len() - t.exited.len();
         t.exited.reserve(missing);
-    });
+        id
+    })
 }
 
 /// A process thread that has everything it needs but has not been started.
 pub struct Prepared(Box<Thread>);
 
-pub fn prepare(name: &'static str) -> Result<Prepared, OutOfMemory> {
+pub fn prepare(name: Name) -> Result<Prepared, OutOfMemory> {
     Thread::new(name, None).map(Prepared)
 }
 
 impl Prepared {
-    pub fn launch(mut self, process: Process, start: UserStart) {
+    pub fn launch(mut self, process: Process, start: UserStart) -> ThreadId {
         self.0.entry = Some(Entry::User(start));
         self.0.process = Some(Arc::new(process));
-        add(self.0);
+        add(self.0)
     }
 }
 
 /// The process of the running thread. Must be dropped before [`exit`].
 pub fn current_process() -> Option<Arc<Process>> {
     with_threads(|t| t.table.get(&t.policy.current())?.process.clone())
+}
+
+/// The running program has been stopped, and must get back to where it can end.
+pub struct Stopped;
+
+/// As [`block`], for waiting on behalf of a program. Stopping it wakes it, so
+/// that this fails when called again. Returns by `deadline`, if there is one.
+pub fn block_unless_stopped(deadline: Option<u64>) -> Result<(), Stopped> {
+    if current_process().is_some_and(|process| process.is_stopping()) {
+        return Err(Stopped);
+    }
+    // If it is stopped right here, the wake stays pending.
+    match deadline {
+        Some(deadline) => block_until(deadline),
+        None => block(),
+    }
+    Ok(())
+}
+
+/// Ends the running thread if its program has been stopped. For the way to user
+/// mode, where nothing on the stack needs dropping.
+pub fn exit_if_stopped() {
+    let Some(process) = current_process().filter(|p| p.is_stopping()) else {
+        return;
+    };
+    // SAFETY: the caller holds nothing, as before running a system call.
+    unsafe { cpu::enable_interrupts() };
+    process.finish(ExitStatus::Stopped);
+    drop(process);
+    exit()
 }
 
 /// Ends the running thread. Nothing on its stack is dropped.
@@ -422,7 +479,7 @@ pub fn preempt() {
 
 /// Name of the running thread, for fault reports. `None` if there are no
 /// threads yet, or if the fault happened inside the scheduler.
-pub fn current_name() -> Option<&'static str> {
+pub fn current_name() -> Option<Name> {
     let guard = THREADS.try_lock()?;
     let threads = guard.as_ref()?;
     Some(threads.table.get(&threads.policy.current())?.name)

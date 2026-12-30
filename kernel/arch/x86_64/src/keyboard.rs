@@ -6,6 +6,7 @@
 use crate::process::Endpoint;
 use crate::sync::InterruptLock;
 use crate::{cpu, interrupts, ioapic, thread};
+use core::sync::atomic::{AtomicBool, Ordering};
 use ynot_kernel_core::keyboard::Decoder;
 use ynot_kernel_core::scheduler::ThreadId;
 
@@ -27,6 +28,8 @@ struct Input {
     /// The thread that wants to know about new bytes.
     waiter: Option<ThreadId>,
 }
+
+static READY: AtomicBool = AtomicBool::new(false);
 
 static INPUT: InterruptLock<Input> = InterruptLock::new(Input {
     bytes: [0; BUFFER],
@@ -109,7 +112,9 @@ pub fn init() -> Result<(), &'static str> {
     if receive()? != 0xFA {
         return Err("no keyboard answered");
     }
-    ioapic::route(LINE, interrupts::KEYBOARD)
+    ioapic::route(LINE, interrupts::KEYBOARD)?;
+    READY.store(true, Ordering::Relaxed);
+    Ok(())
 }
 
 /// Called by the interrupt handler.
@@ -133,8 +138,12 @@ pub fn on_interrupt() {
     }
 }
 
-/// Sends key events until the other end closes.
+/// Sends key events until the other end closes. Without a keyboard, it closes
+/// the channel at once.
 pub fn serve(client: Endpoint) {
+    if !READY.load(Ordering::Relaxed) {
+        return;
+    }
     let mut decoder = Decoder::default();
     loop {
         let byte = {

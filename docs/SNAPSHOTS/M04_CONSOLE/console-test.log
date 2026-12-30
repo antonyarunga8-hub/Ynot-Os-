@@ -1,0 +1,575 @@
+ynot-loader 0.1.0
+ynot-loader: kernel 251128 bytes, entry 0xffffffff80000000
+[info ] boot: Ynot OS kernel 0.1.0 (x86-64)
+[info ] boot: command line: 'exit=qemu'
+[info ] cpu: AuthenticAMD "QEMU TCG CPU version 2.5+" family 6 model 6 stepping 3 (virtual machine)
+[info ] cpu: breakpoint at 0xffffffff80006961, resuming
+[info ] cpu: exception handling self-test passed
+[info ] cpu: protections: write-protect on, smep on, smap on, umip on
+[info ] memory: lower half unmapped
+[info ] memory:   254900 KiB usable in 10 region(s)
+[info ] memory:      888 KiB loader+kernel in 2 region(s)
+[info ] memory:       72 KiB acpi-reclaimable in 1 region(s)
+[info ] memory:     2036 KiB acpi-nvs in 5 region(s)
+[info ] memory:     3352 KiB firmware-runtime in 4 region(s)
+[info ] memory: kernel image 312 KiB at physical 0xdca2000
+[info ] memory: frame allocator manages 63561 frames of 4 KiB
+[info ] memory: highest usable address 0xfef4000
+[info ] memory: frame self-test passed (257 frames)
+[info ] memory: page tables relocated, kernel image removed from the direct map
+[info ] memory: page-table self-test passed
+[info ] memory: heap self-test passed (1040 KiB mapped)
+[info ] memory: reclaimed 576 KiB from the loader
+[info ] timer: x2APIC timer at 100 Hz (625287 counts per tick)
+[info ] timer: interrupt self-test passed (10 ticks)
+[info ] thread: scheduler self-test passed
+[info ] acpi: 6 tables, 0 rejected
+[info ] acpi: 1 processor(s), of which 1 is used; 1 I/O APIC(s), 5 rerouted interrupts
+[info ] pci: 6 device functions
+[info ] pci: 00:00.0 8086:29c0 host bridge
+[info ] pci: 00:01.0 1234:1111 display
+[info ] pci: 00:02.0 1af4:1001 storage
+[info ] pci: 00:1f.0 8086:2918 ISA bridge
+[info ] pci: 00:1f.2 8086:2922 SATA storage
+[info ] pci: 00:1f.3 8086:2930 SMBus controller
+[info ] keyboard: ready
+[info ] disk: virtio, 104 KiB, read-only
+[info ] video: framebuffer 1280x800 at 0x80000000
+[info ] process: program 'files', 26192 bytes
+[info ] process: program 'init', 32848 bytes
+[user ] init: volume: about/, 1 entries
+[user ] init: volume: programs/, 4 entries
+[user ] init: volume: welcome.txt, 83 bytes
+[user ] init: Welcome to Ynot OS. A program outside the kernel read this from the system volume.
+[user ] init: echo service answered 3 messages
+[user ] console: ready
+[info ] process: 'echo' (5) was asked to stop
+[info ] process: 'primes' (6) was asked to stop
+[error] process: 'attack' caused exception 14 (page fault) at 0x4013a6
+[error] cpu: write at 0xffffffff80000000: protection violation
+[error] process: 'attack' (7) was stopped
+[info ] process: 'attack' (9) was asked to stop
+[info ] process: init finished
+[info ] memory: 63403 of 63705 frames free
+[info ] boot: boot sequence complete
+--- screen ---
+Ynot OS console. Type 'help' for the commands.
+> help
+list [DIRECTORY]   show what is in a directory
+show FILE          show a file
+run PROGRAM        run a program from programs/
+clear              clear the screen
+exit               end the console
+Ctrl+C             stop the program that is running
+> _
+--- screen ---
+Ynot OS console. Type 'help' for the commands.
+> help
+list [DIRECTORY]   show what is in a directory
+show FILE          show a file
+run PROGRAM        run a program from programs/
+clear              clear the screen
+exit               end the console
+Ctrl+C             stop the program that is running
+> list
+  about/
+  programs/
+  welcome.txt                     83 bytes
+> _
+--- screen ---
+Ynot OS console. Type 'help' for the commands.
+> help
+list [DIRECTORY]   show what is in a directory
+show FILE          show a file
+run PROGRAM        run a program from programs/
+clear              clear the screen
+exit               end the console
+Ctrl+C             stop the program that is running
+> list
+  about/
+  programs/
+  welcome.txt                     83 bytes
+> list /programs/
+  attack                       25288 bytes
+  console                      35512 bytes
+  echo                         20648 bytes
+  primes                       20840 bytes
+> _
+--- screen ---
+Ynot OS console. Type 'help' for the commands.
+> help
+list [DIRECTORY]   show what is in a directory
+show FILE          show a file
+run PROGRAM        run a program from programs/
+clear              clear the screen
+exit               end the console
+Ctrl+C             stop the program that is running
+> list
+  about/
+  programs/
+  welcome.txt                     83 bytes
+> list /programs/
+  attack                       25288 bytes
+  console                      35512 bytes
+  echo                         20648 bytes
+  primes                       20840 bytes
+> show about
+that is a directory, so use 'list'
+> _
+--- screen ---
+Ynot OS console. Type 'help' for the commands.
+> help
+list [DIRECTORY]   show what is in a directory
+show FILE          show a file
+run PROGRAM        run a program from programs/
+clear              clear the screen
+exit               end the console
+Ctrl+C             stop the program that is running
+> list
+  about/
+  programs/
+  welcome.txt                     83 bytes
+> list /programs/
+  attack                       25288 bytes
+  console                      35512 bytes
+  echo                         20648 bytes
+  primes                       20840 bytes
+> show about
+that is a directory, so use 'list'
+> list welcome.txt
+that is a file, so use 'show'
+> _
+--- screen ---
+Ynot OS console. Type 'help' for the commands.
+> help
+list [DIRECTORY]   show what is in a directory
+show FILE          show a file
+run PROGRAM        run a program from programs/
+clear              clear the screen
+exit               end the console
+Ctrl+C             stop the program that is running
+> list
+  about/
+  programs/
+  welcome.txt                     83 bytes
+> list /programs/
+  attack                       25288 bytes
+  console                      35512 bytes
+  echo                         20648 bytes
+  primes                       20840 bytes
+> show about
+that is a directory, so use 'list'
+> list welcome.txt
+that is a file, so use 'show'
+> show welcome.txt/x
+part of that path is not a directory
+> _
+--- screen ---
+Ynot OS console. Type 'help' for the commands.
+> help
+list [DIRECTORY]   show what is in a directory
+show FILE          show a file
+run PROGRAM        run a program from programs/
+clear              clear the screen
+exit               end the console
+Ctrl+C             stop the program that is running
+> list
+  about/
+  programs/
+  welcome.txt                     83 bytes
+> list /programs/
+  attack                       25288 bytes
+  console                      35512 bytes
+  echo                         20648 bytes
+  primes                       20840 bytes
+> show about
+that is a directory, so use 'list'
+> list welcome.txt
+that is a file, so use 'show'
+> show welcome.txt/x
+part of that path is not a directory
+> show about/version.txt
+0.1.0
+> _
+--- screen ---
+Ynot OS console. Type 'help' for the commands.
+> help
+list [DIRECTORY]   show what is in a directory
+show FILE          show a file
+run PROGRAM        run a program from programs/
+clear              clear the screen
+exit               end the console
+Ctrl+C             stop the program that is running
+> list
+  about/
+  programs/
+  welcome.txt                     83 bytes
+> list /programs/
+  attack                       25288 bytes
+  console                      35512 bytes
+  echo                         20648 bytes
+  primes                       20840 bytes
+> show about
+that is a directory, so use 'list'
+> list welcome.txt
+that is a file, so use 'show'
+> show welcome.txt/x
+part of that path is not a directory
+> show about/version.txt
+0.1.0
+> show nothing
+there is nothing with that name
+> _
+--- screen ---
+Ynot OS console. Type 'help' for the commands.
+> help
+list [DIRECTORY]   show what is in a directory
+show FILE          show a file
+run PROGRAM        run a program from programs/
+clear              clear the screen
+exit               end the console
+Ctrl+C             stop the program that is running
+> list
+  about/
+  programs/
+  welcome.txt                     83 bytes
+> list /programs/
+  attack                       25288 bytes
+  console                      35512 bytes
+  echo                         20648 bytes
+  primes                       20840 bytes
+> show about
+that is a directory, so use 'list'
+> list welcome.txt
+that is a file, so use 'show'
+> show welcome.txt/x
+part of that path is not a directory
+> show about/version.txt
+0.1.0
+> show nothing
+there is nothing with that name
+> Dance
+'Dance' is not a command. Type 'help'.
+> _
+--- screen ---
+Ynot OS console. Type 'help' for the commands.
+> help
+list [DIRECTORY]   show what is in a directory
+show FILE          show a file
+run PROGRAM        run a program from programs/
+clear              clear the screen
+exit               end the console
+Ctrl+C             stop the program that is running
+> list
+  about/
+  programs/
+  welcome.txt                     83 bytes
+> list /programs/
+  attack                       25288 bytes
+  console                      35512 bytes
+  echo                         20648 bytes
+  primes                       20840 bytes
+> show about
+that is a directory, so use 'list'
+> list welcome.txt
+that is a file, so use 'show'
+> show welcome.txt/x
+part of that path is not a directory
+> show about/version.txt
+0.1.0
+> show nothing
+there is nothing with that name
+> Dance
+'Dance' is not a command. Type 'help'.
+> show
+use it like this: show FILE
+> _
+--- screen ---
+Ynot OS console. Type 'help' for the commands.
+> help
+list [DIRECTORY]   show what is in a directory
+show FILE          show a file
+run PROGRAM        run a program from programs/
+clear              clear the screen
+exit               end the console
+Ctrl+C             stop the program that is running
+> list
+  about/
+  programs/
+  welcome.txt                     83 bytes
+> list /programs/
+  attack                       25288 bytes
+  console                      35512 bytes
+  echo                         20648 bytes
+  primes                       20840 bytes
+> show about
+that is a directory, so use 'list'
+> list welcome.txt
+that is a file, so use 'show'
+> show welcome.txt/x
+part of that path is not a directory
+> show about/version.txt
+0.1.0
+> show nothing
+there is nothing with that name
+> Dance
+'Dance' is not a command. Type 'help'.
+> show
+use it like this: show FILE
+> abandoned^C
+> _
+--- screen ---
+> _
+--- screen ---
+> run echo
+running echo, Ctrl+C stops it
+_
+--- screen ---
+> run echo
+running echo, Ctrl+C stops it
+hi there
+hi there
+_
+--- screen ---
+> run echo
+running echo, Ctrl+C stops it
+hi there
+hi there
+half_
+--- screen ---
+> run echo
+running echo, Ctrl+C stops it
+hi there
+hi there
+half^C
+echo was stopped
+> _
+--- screen ---
+> run echo
+running echo, Ctrl+C stops it
+hi there
+hi there
+half^C
+echo was stopped
+> run primes
+running primes, Ctrl+C stops it
+1000 primes up to 7919
+2000 primes up to 17389
+3000 primes up to 27449
+4000 primes up to 37813
+5000 primes up to 48611
+6000 primes up to 59359
+7000 primes up to 70657
+8000 primes up to 81799
+9000 primes up to 93179
+10000 primes up to 104729
+11000 primes up to 116447
+12000 primes up to 128189
+13000 primes up to 139901
+14000 primes up to 151703
+15000 primes up to 163841
+16000 primes up to 176081
+_
+--- screen ---
+running echo, Ctrl+C stops it
+hi there
+hi there
+half^C
+echo was stopped
+> run primes
+running primes, Ctrl+C stops it
+1000 primes up to 7919
+2000 primes up to 17389
+3000 primes up to 27449
+4000 primes up to 37813
+5000 primes up to 48611
+6000 primes up to 59359
+7000 primes up to 70657
+8000 primes up to 81799
+9000 primes up to 93179
+10000 primes up to 104729
+11000 primes up to 116447
+12000 primes up to 128189
+13000 primes up to 139901
+14000 primes up to 151703
+15000 primes up to 163841
+16000 primes up to 176081
+17000 primes up to 187963
+18000 primes up to 200183
+19000 primes up to 212369
+20000 primes up to 224737
+21000 primes up to 237203
+22000 primes up to 249439
+23000 primes up to 262139
+24000 primes up to 274529
+25000 primes up to 287117
+26000 primes up to 300023
+^C
+27000 primes up to 312583
+28000 primes up to 324949
+29000 primes up to 337541
+primes was stopped
+> _
+--- screen ---
+hi there
+half^C
+echo was stopped
+> run primes
+running primes, Ctrl+C stops it
+1000 primes up to 7919
+2000 primes up to 17389
+3000 primes up to 27449
+4000 primes up to 37813
+5000 primes up to 48611
+6000 primes up to 59359
+7000 primes up to 70657
+8000 primes up to 81799
+9000 primes up to 93179
+10000 primes up to 104729
+11000 primes up to 116447
+12000 primes up to 128189
+13000 primes up to 139901
+14000 primes up to 151703
+15000 primes up to 163841
+16000 primes up to 176081
+17000 primes up to 187963
+18000 primes up to 200183
+19000 primes up to 212369
+20000 primes up to 224737
+21000 primes up to 237203
+22000 primes up to 249439
+23000 primes up to 262139
+24000 primes up to 274529
+25000 primes up to 287117
+26000 primes up to 300023
+^C
+27000 primes up to 312583
+28000 primes up to 324949
+29000 primes up to 337541
+primes was stopped
+> run welcome
+there is nothing with that name
+> _
+--- screen ---
+> _
+--- screen ---
+> run attack
+running attack, Ctrl+C stops it
+_
+--- screen ---
+> run attack
+running attack, Ctrl+C stops it
+0write-kernel
+attack crashed (processor exception 14)
+> _
+--- screen ---
+> run attack
+running attack, Ctrl+C stops it
+0write-kernel
+attack crashed (processor exception 14)
+> run attack
+running attack, Ctrl+C stops it
+_
+--- screen ---
+> run attack
+running attack, Ctrl+C stops it
+0write-kernel
+attack crashed (processor exception 14)
+> run attack
+running attack, Ctrl+C stops it
+0draw
+???drawn?[2J
+attack ended
+> _
+--- screen ---
+> run attack
+running attack, Ctrl+C stops it
+0write-kernel
+attack crashed (processor exception 14)
+> run attack
+running attack, Ctrl+C stops it
+0draw
+???drawn?[2J
+attack ended
+> run attack
+running attack, Ctrl+C stops it
+_
+--- screen ---
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+--- screen ---
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+more
+^C
+more
+more
+more
+more
+more
+attack was stopped
+> _

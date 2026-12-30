@@ -28,13 +28,13 @@ sudo apt-get install qemu-system-x86 ovmf
 
 | Command | Result |
 |---|---|
-| `python tools/ynot.py build` | `build/ynot-os-x86_64.img`, a bootable GPT disk image |
-| `python tools/ynot.py run` | Builds and boots it in a QEMU window, with the kernel log in the terminal |
+| `python tools/ynot.py build` | `build/ynot-os-x86_64.img`, a bootable GPT disk image, and `build/ynot-system.vol`, a volume with the files under `system/` and the programs |
+| `python tools/ynot.py run` | Builds and boots both in a QEMU window, with the kernel log in the terminal. The system gets a private address behind QEMU, and can reach other machines through your computer, as any program on it can |
 | `python tools/ynot.py check` | Formatting, lints and unit tests |
 | `python tools/ynot.py boot-test` | Boot and fault-injection tests, with logs in `build/boot-tests/` |
 | `python tools/ynot.py boot-test --only TEXT` | Only the boot tests whose name contains `TEXT` |
 | `python tools/ynot.py repro` | Builds twice in different directories and compares the results |
-| `python tools/ynot.py snapshot FOLDER` | Captures a real screenshot, serial log and metadata |
+| `python tools/ynot.py snapshot FOLDER` | Types a session at the console and captures a real screenshot, the serial log and metadata |
 | `python tools/ynot.py ci` | `check`, `repro` and `boot-test` |
 
 Use the tool rather than plain `cargo build`. The loader, the kernel and programs are separate builds, and a `RUSTFLAGS` variable in your environment would replace the kernel's linker settings.
@@ -54,10 +54,16 @@ Set by `\YNOT\CMDLINE.TXT` in the image. A normal build leaves it empty.
 ## Adding a program
 
 1. Add `user/programs/src/bin/NAME.rs`. Copy `echo.rs` for the shape.
-2. Add `NAME` to `PROGRAMS` in `tools/ynot.py`, which puts it in the image.
-3. Start it from `init`, and give it the handle it needs.
+2. Add `NAME` to `VOLUME_PROGRAMS` in `tools/ynot.py`, which puts it on the system volume as `programs/NAME`.
+3. Type `run NAME` at the console. The program gets one channel: each line typed is a message to it, and each message it sends is shown as a line.
+
+Only programs that must run before the volume can be read belong in `BOOT_PROGRAMS`.
 
 Names use lower-case letters, digits and hyphens, up to 16 characters.
+
+## Adding a system file
+
+Put it under `system/`. Names can use printable ASCII except `/`, up to 40 characters. The volume is attached as a second disk, because there is no driver yet for the one that the system starts from.
 
 ## Troubleshooting
 

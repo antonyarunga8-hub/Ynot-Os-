@@ -2,9 +2,9 @@
 
 An independent operating system with its own boot loader and its own kernel. It is not a Linux distribution, an Android fork or a desktop theme.
 
-**Status: early prototype.** The kernel boots in the QEMU emulator, handles exceptions and timer interrupts, manages its own memory, and runs isolated programs that exchange messages. It has simple drivers for a keyboard, a read-only virtual disk, a serial port, a timer and a basic screen. It has no filesystem, network or user interface yet, and it has never been run on physical hardware.
+**Status: early prototype.** The kernel boots in the QEMU emulator, handles exceptions and timer interrupts, manages its own memory, and runs isolated programs that exchange messages. It has simple drivers for a keyboard, a read-only virtual disk, a virtual network card, a serial port, a timer and a basic screen. A service outside the kernel reads files and programs from a read-only volume. Another gets a network address, answers pings and carries UDP datagrams. A text console lists files, and runs and stops programs. It has no writable storage, TCP or graphical interface yet, and it has never been run on physical hardware.
 
-![Boot log of the Ynot OS kernel, captured from QEMU](docs/SNAPSHOTS/M04_DRIVERS/screen.png)
+![A session at the Ynot OS console, captured from QEMU](docs/SNAPSHOTS/M04_NETWORK/screen.png)
 
 ## Try it
 
@@ -14,6 +14,8 @@ Install the tools listed in the [build guide](docs/BUILD_GUIDE.md), then:
 python tools/ynot.py run        # build and boot in a window
 python tools/ynot.py ci         # everything CI checks
 ```
+
+When the console appears, click in the window and type `help`. QEMU shows how to release the mouse and keyboard in its title bar.
 
 > Do not write the image to a disk you care about, or boot it on a computer you depend on.
 
@@ -29,6 +31,8 @@ python tools/ynot.py ci         # everything CI checks
 | `kernel/arch/x86_64` | x86-64 kernel: entry, exceptions, memory, timer, devices |
 | `kernel/arch/x86_64/paging` | Page-table logic, tested on the host |
 | `user/runtime`, `user/programs` | Runtime library for programs, and the programs themselves |
+| `user/fs`, `user/net`, `user/console` | Volume reader, network protocols, and line editing and commands of the console, tested on the host |
+| `system` | Files on the system volume, which also holds programs |
 | `tools` | Build, image, emulator and test tooling (Python standard library only) |
 | `docs` | Architecture, decisions and evidence |
 
@@ -41,7 +45,7 @@ There are no third-party code dependencies. Directories are added when they have
 - [Security architecture and threat model](docs/SECURITY_ARCHITECTURE.md)
 - [Hardware compatibility](docs/HARDWARE_COMPATIBILITY.md)
 - [Testing strategy](docs/TESTING_STRATEGY.md)
-- [Decision records](docs/DECISIONS/)
+- [Decision records](docs/DECISIONS/) and [milestone reviews](docs/REVIEWS/)
 - [Contributing](CONTRIBUTING.md) and [reporting a vulnerability](SECURITY.md)
 
 All rights are reserved for now; see [LICENSE](LICENSE).

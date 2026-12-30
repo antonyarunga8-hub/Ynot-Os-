@@ -1,11 +1,45 @@
 //! Discovers what the machine contains: ACPI tables and PCI devices.
 
 use crate::sync::KernelLock;
-use crate::{cpu, ioapic, keyboard, virtio_block};
+use crate::{cpu, interrupts, ioapic, keyboard, log, virtio_block, virtio_net};
 use crate::{error, info};
+use alloc::string::String;
 use ynot_boot_protocol::{BootInfo, MemoryKind, MemoryRegion};
 use ynot_kernel_core::acpi::{PhysicalMemory, Tables};
-use ynot_kernel_core::pci::{self, Address, ConfigSpace};
+use ynot_kernel_core::pci::{self, Address, ConfigSpace, Function};
+
+/// A driver for one kind of PCI device.
+pub struct PciDriver {
+    /// Names it in the log.
+    pub kind: &'static str,
+    pub vendor: u16,
+    pub devices: &'static [u16],
+    /// Starts a device, whose interrupts must use the given vector, and
+    /// describes it.
+    pub start: fn(Address, u8) -> Result<String, &'static str>,
+    /// Runs in the interrupt handler, with its restrictions.
+    pub on_interrupt: fn(),
+}
+
+/// Each uses the interrupt vector at its position, from
+/// [`interrupts::FIRST_PCI`] on.
+pub const DRIVERS: [PciDriver; 2] = [virtio_block::DRIVER, virtio_net::DRIVER];
+
+impl PciDriver {
+    /// Starts the first device that this driver supports.
+    fn find(&self, functions: &[Function], vector: u8) {
+        let kind = self.kind;
+        let supported = |f: &&Function| f.vendor == self.vendor && self.devices.contains(&f.device);
+        let Some(function) = functions.iter().find(supported) else {
+            log::write(format_args!("[info ] {kind}: no supported device\n"));
+            return;
+        };
+        match (self.start)(function.address, vector) {
+            Ok(description) => log::write(format_args!("[info ] {kind}: {description}\n")),
+            Err(problem) => log::write(format_args!("[error] {kind}: not available: {problem}\n")),
+        }
+    }
+}
 
 /// Memory that firmware reported as holding its tables.
 struct FirmwareMemory<'a> {
@@ -101,10 +135,8 @@ pub fn discover(info: &BootInfo, regions: &[MemoryRegion]) {
         Ok(()) => info!("keyboard", "ready"),
         Err(problem) => error!("keyboard", "not available: {problem}"),
     }
-    match virtio_block::init(&functions) {
-        Ok(Some(sectors)) => info!("disk", "virtio, {} KiB, read-only", sectors / 2),
-        Ok(None) => info!("disk", "no supported disk"),
-        Err(problem) => error!("disk", "not available: {problem}"),
+    for (vector, driver) in (interrupts::FIRST_PCI..).zip(DRIVERS) {
+        driver.find(&functions, vector);
     }
 }
 

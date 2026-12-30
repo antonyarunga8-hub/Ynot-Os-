@@ -75,12 +75,17 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - Every address space shares the kernel's upper half. All its top-level entries exist before the first program does, so a later kernel mapping appears everywhere. The kernel refuses to map anything outside them.
 - **Invariant:** the kernel never follows a program's pointer. It checks the range, looks each page up in the program's tables, and copies through the direct map.
 - An exception in a program ends that program. Its handles close at once, which its peers notice, and the reaper releases its memory.
-- Limits: 32 processes, 128 handles each, 16 MiB of program image.
+- A program that holds a handle to a process can stop it ([ADR 0013](DECISIONS/0013-stopping-programs.md)). A busy process ends at the next timer tick, and a waiting one is woken and ends.
+- **Invariant:** a process ends only where it holds nothing in the kernel. Everything that waits on behalf of a program uses `block_unless_stopped`, and gives up when the program has been stopped.
+- `init` and `files` come from the boot archive. Other programs are loaded from the system volume: a program reads the file and passes its contents to the kernel ([ADR 0012](DECISIONS/0012-loading-programs.md)).
+- **Invariant:** the kernel copies a program file before checking it, so that nothing can change it in between. It copies one at a time.
+- **Invariant:** starting a program leaves enough free memory for the kernel heap to grow to its limit, plus 4 MiB. Otherwise it fails.
+- Limits: 32 processes, 128 handles each, 16 MiB of program image, 1 MiB for a program file.
 
 ### System calls (`syscall.rs`, `abi`)
 
 - Programs use `int 0x80`. Entry goes through the same path as exceptions, on the thread's own kernel stack, with interrupts on during the call.
-- There are eight calls: exit, log, channel, send, receive, close, start and wait. The `abi` crate documents them. They are not stable.
+- There are thirteen calls: exit, log, channel, send, receive, close, start, load, wait, stop, poll, try-send and time. The `abi` crate documents them. They are not stable.
 - **Invariant:** a program can act only on objects it holds a handle to. Starting programs needs a launcher handle, which only `init` receives. Writing to the log is the one exception, for debugging.
 - Log text from programs is limited to printable ASCII and labelled with the program's name, so it cannot imitate the kernel.
 
@@ -89,7 +94,34 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - A channel has two ends. Each carries messages of up to 1 KiB, copied by the kernel, in order.
 - Four messages can wait in each direction. After that, senders wait.
 - When one end closes, the other can still read what was already sent, and then gets an error.
-- A handle can be given to a program when it starts, but not yet sent in a message.
+- A message can carry one handle, which moves to the receiver. If sending fails, the sender keeps it ([ADR 0010](DECISIONS/0010-handles-in-messages.md)).
+- **Invariant:** a channel end that is on its way in a message has no handles in its own inbox. So ends cannot form a circle that nobody can reach, and closing one never goes more than one level deep.
+- At most one handle waits in each direction. With the limits on messages and handles, that bounds what programs can make the kernel store.
+- `poll` waits for up to 64 channels and processes, and reports every one that is ready. A process is ready once it has ended. It can wait with a time limit, which counts in timer ticks of 10 ms.
+
+### File service (`user/fs`, `user/programs/src/bin/files.rs`)
+
+- An isolated program, not part of the kernel. It reads a [read-only volume](DECISIONS/0011-read-only-volumes.md) from the disk that `init` gives it.
+- A channel to it stands for one file or directory. Opening a path gives a new channel, and no path leads out of the directory it starts from.
+- **Invariant:** the service never waits for a client. One that does not read its answers is dropped, and handles that nobody asked for are closed.
+- **Failure:** a damaged sector gives an error for that request only. A disk without a volume, or with a damaged header, is refused.
+- It ends once every client has gone. Up to 60 files and directories can be open at once.
+
+### Network service (`user/net`, `user/programs/src/bin/network.rs`)
+
+- An isolated program on the system volume ([ADR 0016](DECISIONS/0016-networking.md)). It speaks Ethernet, ARP, IPv4, ICMP echo, UDP and DHCP. `init` gives it the network card, and gives the channel to it to the console.
+- A channel to it stands for the right to use the network, and one that it gives out stands for a UDP port. Up to 16 ports can be open.
+- **Invariant:** it never waits for a client. A port that is not read loses datagrams, as networks may.
+- **Invariant:** a packet is used only if every length and checksum is right, it is addressed to this machine, and it is not a fragment. The hardware address of another machine is learned only from an answer to our own question.
+- Up to eight packets wait while the hardware address of their target is looked up.
+- **Failure:** without a card it ends, and the console says that there is no network. Without a DHCP server it keeps asking, less and less often.
+
+### Console (`user/console`, `user/programs/src/bin/console.rs`)
+
+- An ordinary program on the system volume ([ADR 0014](DECISIONS/0014-text-console.md)). `init` starts it and gives it the launcher, the keyboard, the screen, the root directory and the network.
+- **Invariant:** a program that it runs gets one channel and nothing else, so it cannot read files, use the network, see keys meant for others or draw on the screen itself.
+- **Invariant:** text from a program or a file loses its control characters before it is shown.
+- After every line of output it looks at the keyboard, so Ctrl+C works however much a program writes.
 
 ### Device discovery (`acpi.rs`, `pci.rs`, `devices.rs`)
 
@@ -98,15 +130,18 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - PCI devices are found by following bridges from bus 0. Each bus is visited once, so faulty bridges cannot cause a loop.
 - Discovery only reads. It does not change any device.
 
-### Drivers (`keyboard.rs`, `virtio_block.rs`, `ioapic.rs`)
+### Drivers (`keyboard.rs`, `virtio.rs`, `virtio_block.rs`, `virtio_net.rs`, `ioapic.rs`)
 
 - Drivers run in the kernel, by [ADR 0009](DECISIONS/0009-where-drivers-run.md). Each has a thread that talks to one program over an ordinary channel, so the program cannot tell where the driver runs. `abi/src/devices.rs` defines the messages.
+- A PCI driver states which devices it is for, how to start one, and what to do when it interrupts. The kernel gives it the first device that matches ([ADR 0015](DECISIONS/0015-pci-driver-interface.md)). Both virtio drivers share the code for queues.
 - `init` gets the device channels. If a device is missing, its channel is already closed.
 - Interrupt handlers only store what cannot wait and wake the driver's thread, which then runs at once unless a lock is held.
 - Older devices interrupt through the I/O APIC. PCI devices use MSI-X, because routing their older interrupt lines would need an ACPI interpreter.
 - **Failure:** a device that is missing or misbehaves at boot is logged, and the system runs without it. A disk that does not finish a request within five seconds is reset, so that it cannot write to memory later, and its channel closes.
 - Keys arrive with their position and their character on a US keyboard. If nobody reads them, the kernel keeps 64 bytes and drops the rest.
+- The text screen (`screen.rs`) draws printable ASCII, and can erase the last character and clear. The kernel log leaves the screen while a program uses it. A crash report takes the screen back, unless the crash happened while drawing.
 - The disk is read-only, handles one request at a time, and returns at most 1 KiB for each.
+- The network driver moves frames and never looks inside them. It drops those longer than 1 KiB, and those that its program does not take in time.
 
 ### Locks (`sync.rs`)
 
@@ -122,7 +157,9 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 
 - One processor. The locks rely on that for never being contended, and need review before a second one is started.
 - Every thread has the same priority, and waking sleepers takes time proportional to the number of threads.
-- A process cannot be stopped from outside. One that never ends keeps its memory, and `init` ending does not end the others.
+- The limit on open files is shared by every client, so one program can use it up.
+- Every read is copied three times and carries at most 1016 bytes, and the file service has no cache apart from the last sector.
+- Stopping a process does not stop the ones it started, and `init` ending does not end the others. If nobody holds a handle to a process, it can no longer be stopped.
 - Processes have one thread, cannot ask for more memory and cannot share any.
 - If the kernel heap runs out during a system call, the kernel panics. The limits above keep programs from causing that, but the calls should fail instead.
 - Empty kernel page tables are not freed, and the heap never shrinks.
@@ -130,7 +167,9 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - The direct map covers device memory and reserved ranges with ordinary cache attributes and relies on firmware's MTRR settings. That is fine in QEMU but must be revisited before testing on real hardware.
 - ACPI tables are copied when they are read, but the originals are not reclaimed.
 - Only the first 256 bytes of PCI configuration space are reachable. That is enough for the drivers planned so far.
-- A driver serves one program at a time. Only the first virtio disk is used, and the disk that the system starts from has no driver.
+- A driver serves one program at a time. Only the first virtio disk and the first network card are used, and the disk that the system starts from has no driver.
+- Networks: no TCP, names, IPv6 or fragments, and no packets over 1010 bytes. Programs run from the console cannot use the network. An address is not checked for being in use by another machine.
+- The console runs one program at a time, and cannot give it files or arguments. It has no history, and output that has scrolled away is gone.
 - Only US keyboard layout. No mouse, and no USB apart from keyboards that firmware presents as PS/2.
 - Only one processor is used, however many ACPI reports.
 - Processors that start in five-level paging mode are refused.

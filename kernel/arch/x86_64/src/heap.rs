@@ -82,6 +82,12 @@ unsafe impl GlobalAlloc for KernelHeap {
     }
 }
 
+/// How many frames the heap may still take before it reaches its limit.
+pub fn frames_to_limit() -> usize {
+    let used = HEAP.0.lock().end() - BASE as usize;
+    (LIMIT - used) / FRAME_SIZE as usize
+}
+
 pub fn verify() -> Result<HeapStats, HeapError> {
     HEAP.0.lock().verify()
 }
