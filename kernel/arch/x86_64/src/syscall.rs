@@ -1,12 +1,15 @@
 //! System calls. Everything a program passes in is untrusted.
 
-use crate::process::Process;
+use crate::process::{Process, Source};
 use crate::user_space::BadAddress;
 use crate::{cpu, log};
 use alloc::boxed::Box;
 use alloc::vec;
 use core::fmt::{self, Write};
-use ynot_abi::{Error, ExitStatus, MAX_LOG, MAX_MESSAGE, MAX_NAME, MAX_POLL, call};
+use ynot_abi::{
+    Error, ExitStatus, MAX_LOG, MAX_MESSAGE, MAX_NAME, MAX_POLL, MAX_PROGRAM, ProgramFile, call,
+};
+use ynot_kernel_core::name::Name;
 
 pub enum Outcome {
     /// The status and value registers.
@@ -44,6 +47,14 @@ fn length(value: u64, limit: usize) -> Result<usize, Error> {
         Ok(length) if length <= limit => Ok(length),
         _ => Err(Error::TooLong),
     }
+}
+
+/// `None` if it is not a name that a program can have.
+fn name(process: &Process, address: u64, size: u64) -> Result<Option<Name>, Error> {
+    let mut buffer = [0; MAX_NAME];
+    let name = &mut buffer[..length(size, MAX_NAME)?];
+    process.space.read(address, name)?;
+    Ok(Name::new(name))
 }
 
 pub fn handle_call(process: &Process, number: u64, arguments: [u64; 4]) -> Outcome {
@@ -98,12 +109,24 @@ fn perform(process: &Process, number: u64, [a, b, c, d]: [u64; 4]) -> Result<u64
         }
         call::CLOSE => process.close(handle(a)?).map(|()| 0),
         call::START => {
-            let mut buffer = [0; MAX_NAME];
-            let name = &mut buffer[..length(c, MAX_NAME)?];
-            process.space.read(b, name)?;
-            let name = core::str::from_utf8(name).map_err(|_| Error::NotFound)?;
-            let started = process.start_program(handle(a)?, name, handle(d)?)?;
+            process.check_launcher(handle(a)?)?;
+            let name = name(process, b, c)?.ok_or(Error::NotFound)?;
+            let started = process.start_program(name, Source::Archive, handle(d)?)?;
             Ok(started as u64)
+        }
+        call::LOAD => {
+            process.check_launcher(handle(a)?)?;
+            let mut description = [0; size_of::<ProgramFile>()];
+            process.space.read(b, &mut description)?;
+            let (fields, _) = description.as_chunks::<8>();
+            let field = |index: usize| u64::from_le_bytes(fields[index]);
+            let source = Source::Memory {
+                space: &process.space,
+                address: field(2),
+                length: length(field(3), MAX_PROGRAM)?,
+            };
+            let name = name(process, field(0), field(1))?.ok_or(Error::BadProgram)?;
+            Ok(process.start_program(name, source, handle(c)?)? as u64)
         }
         call::WAIT => Ok(process.wait_for(handle(a)?)?.encode()),
         _ => Err(Error::UnknownCall),

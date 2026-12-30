@@ -7,7 +7,7 @@ pub mod files;
 
 pub use ynot_abi as abi;
 
-use abi::{Error, ExitStatus, MAX_LOG, NO_HANDLE, call};
+use abi::{Error, ExitStatus, MAX_LOG, NO_HANDLE, ProgramFile, call};
 use core::arch::asm;
 use core::fmt::{self, Write};
 
@@ -121,6 +121,25 @@ pub fn start(launcher: Handle, name: &str, give: Option<Handle>) -> Result<Handl
     let give = give.map_or(NO_HANDLE, |handle| handle.0) as u64;
     let (address, length) = (name.as_ptr() as u64, name.len() as u64);
     let process = checked(call::START, [launcher.0 as u64, address, length, give])?;
+    Ok(Handle(process as u32))
+}
+
+/// As [`start`], but with a program file in this program's memory.
+pub fn load(
+    launcher: Handle,
+    name: &str,
+    file: &[u8],
+    give: Option<Handle>,
+) -> Result<Handle, Error> {
+    let give = give.map_or(NO_HANDLE, |handle| handle.0) as u64;
+    let description = ProgramFile {
+        name_address: name.as_ptr() as u64,
+        name_length: name.len() as u64,
+        address: file.as_ptr() as u64,
+        length: file.len() as u64,
+    };
+    let address = &raw const description as u64;
+    let process = checked(call::LOAD, [launcher.0 as u64, address, give, 0])?;
     Ok(Handle(process as u32))
 }
 

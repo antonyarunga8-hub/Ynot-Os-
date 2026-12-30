@@ -27,7 +27,9 @@ ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "build"
 KERNEL_TARGET = "x86_64-unknown-none"
 LOADER_TARGET = "x86_64-unknown-uefi"
-PROGRAMS = ["init", "echo", "files"]
+# Needed before the system volume can be read, so in the boot image.
+BOOT_PROGRAMS = ["init", "files"]
+VOLUME_PROGRAMS = ["echo"]
 TEST_PROGRAMS = ["isolation", "attack", "hardware", "storage", "reader"]
 READY = "boot: boot sequence complete"
 EXIT_SUCCESS, EXIT_FAILURE = 33, 35  # see kernel/arch/x86_64/src/qemu.rs
@@ -102,7 +104,7 @@ class Binaries:
     programs: dict[str, bytes]
 
     def archive(self) -> bytes:
-        return build_archive({name: self.programs[name] for name in PROGRAMS})
+        return build_archive({name: self.programs[name] for name in BOOT_PROGRAMS})
 
     def hardware_archive(self) -> bytes:
         return build_archive({"init": self.programs["hardware"]})
@@ -111,7 +113,6 @@ class Binaries:
         return build_archive({
             "init": self.programs["storage"],
             "files": self.programs["files"],
-            "reader": self.programs["reader"],
         })
 
     def test_archive(self) -> bytes:
@@ -139,7 +140,7 @@ def build(target_dir: Path) -> Binaries:
     folder = target_dir / KERNEL_TARGET / "release"
     return Binaries(
         (target_dir / LOADER_TARGET / "release" / "ynot-loader.efi").read_bytes(), kernel,
-        {name: (folder / name).read_bytes() for name in [*PROGRAMS, *TEST_PROGRAMS]})
+        {name: (folder / name).read_bytes() for name in [*BOOT_PROGRAMS, *VOLUME_PROGRAMS, *TEST_PROGRAMS]})
 
 
 def make_image(loader: bytes, kernel: bytes, archive: bytes, cmdline: str) -> bytes:
@@ -149,17 +150,21 @@ def make_image(loader: bytes, kernel: bytes, archive: bytes, cmdline: str) -> by
     })
 
 
-def system_volume() -> bytes:
-    """The files under system/, as the volume that the running system reads."""
+def system_volume(binaries: Binaries, **changes: bytes) -> bytes:
+    """What the running system reads: the files under system/, and programs.
+
+    `changes` replaces programs, for tests.
+    """
     def pack(folder: Path) -> dict:
         return {path.name: pack(path) if path.is_dir() else path.read_bytes()
                 for path in folder.iterdir()}
-    return build_volume(pack(ROOT / "system"))
+    programs = {name: binaries.programs[name] for name in VOLUME_PROGRAMS}
+    return build_volume({**pack(ROOT / "system"), "programs": {**programs, **changes}})
 
 
-def write_system_volume() -> Path:
+def write_system_volume(binaries: Binaries) -> Path:
     path = BUILD / "ynot-system.vol"
-    path.write_bytes(system_volume())
+    path.write_bytes(system_volume(binaries))
     return path
 
 
@@ -254,13 +259,14 @@ def disk_pattern(sectors: int) -> bytes:
                     for i in range(sectors * 64))
 
 
-def storage_volume() -> bytes:
+def storage_volume(binaries: Binaries) -> bytes:
     """Checked by user/programs/src/bin/storage.rs. One sector is damaged."""
     def pattern(length: int) -> bytes:
         return bytes((i * 31 + length) % 256 for i in range(length))
     sizes = [0, 1, 507, 508, 509, 1016, 1017, 1500, 100_000]
     volume = bytearray(build_volume({
         "damaged": b"D" * 508 + b"to be damaged",
+        "programs": {name: binaries.programs[name] for name in ("echo", "reader")},
         "sizes": {str(length): pattern(length) for length in sizes},
         "text": {"a": {"b": {"hello.txt": b"hello"}}},
     }))
@@ -302,7 +308,8 @@ FAULTS = {
     "unexpected-interrupt": ["FATAL EXCEPTION 128 (unexpected interrupt)"],
     "stack-overflow": ["FATAL EXCEPTION 8 (double fault)"],
 }
-HEALTHY = [
+# With or without a system volume.
+BOOTED = [
     "exception handling self-test passed",
     "lower half unmapped",
     "frame self-test passed",
@@ -314,15 +321,16 @@ HEALTHY = [
     " tables, 0 rejected",
     "1 I/O APIC(s)",
     "keyboard: ready",
-    "[user ] init: echo service answered 3 messages",
     "init finished",
     READY,
 ]
 
-WITH_VOLUME = HEALTHY + [
+HEALTHY = BOOTED + [
     "[user ] init: volume: about/, 1 entries",
+    "[user ] init: volume: programs/, 1 entries",
     "[user ] init: volume: welcome.txt, 83 bytes",
     "[user ] init: Welcome to Ynot OS.",
+    "[user ] init: echo service answered 3 messages",
 ]
 ISOLATED = [
     "'attack' caused exception 14 (page fault)",
@@ -356,11 +364,12 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
     if b"requested by the command line" in kernel:
         raise ToolError("fault injection is present in the release kernel")
 
+    volume = system_volume(binaries)
     cases = []
 
     def case(name, kernel_bytes, cmdline, status, expected, cpu="qemu64", memory="256M",
              machine="q35", until=None, archive=binaries.archive(), devices=(),
-             disk=None, typing=None):
+             disk=volume, typing=None):
         cases.append((name, kernel_bytes, archive, cmdline, cpu, memory, machine, status, expected,
                       until, devices, disk, typing))
 
@@ -371,7 +380,7 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
     case("boot, memory-mapped APIC", kernel, "exit=qemu", EXIT_SUCCESS,
          HEALTHY + ["xAPIC timer"], cpu="qemu64,-x2apic")
     case("boot without a disk", kernel, "exit=qemu", EXIT_SUCCESS,
-         HEALTHY + ["[user ] init: no system volume: Unreadable"])
+         BOOTED + ["[user ] init: no system volume: Unreadable"], disk=None)
     case("release kernel ignores fault requests", kernel, "exit=qemu fault=panic", EXIT_SUCCESS,
          HEALTHY + ["ignoring fault=panic"])
     case("every free frame overwritten", faulty, "exit=qemu stress=memory", EXIT_SUCCESS,
@@ -379,7 +388,7 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
     case("hundreds of short-lived threads", faulty, "exit=qemu stress=threads", EXIT_SUCCESS,
          HEALTHY + ["stress test passed (400 threads)"])
     case("programs started again and again", faulty, "exit=qemu stress=processes", EXIT_SUCCESS,
-         WITH_VOLUME + ["stress test passed (20 runs)"], disk=system_volume())
+         HEALTHY + ["stress test passed (20 runs)"])
     # The release kernel, with hostile programs. With and without the processor
     # features that separate the kernel's memory further.
     for cpu in ("qemu64", "max"):
@@ -401,24 +410,31 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
     case("older chipset", kernel, "exit=qemu", EXIT_SUCCESS,
          HEALTHY + ["8086:1237 host bridge", "8086:7010 IDE storage"], machine="pc")
     case("devices behind a bridge, two processors", kernel, "exit=qemu", EXIT_SUCCESS,
-         HEALTHY + ["2 processor(s)", "8086:29c0 host bridge", "8086:2922 SATA storage",
+         BOOTED + ["2 processor(s)", "8086:29c0 host bridge", "8086:2922 SATA storage",
                     "1b36:000c PCI bridge", "[info ] pci: 01:00.0 1af4:1041 network",
                     "1af4:1042 storage", "disk: virtio, 1024 KiB",
                     "[user ] init: no system volume: NotAVolume"],
+         disk=None,
          devices=("-smp", "2", "-device", "pcie-root-port,id=bridge1,bus=pcie.0",
                   "-device", "virtio-net-pci,bus=bridge1",
                   "-drive", "if=none,id=extra,format=raw,file.driver=null-co,file.size=1M",
                   "-device", "virtio-blk-pci,drive=extra,disable-legacy=on,bus=pcie.0"))
-    volume = system_volume()
-    case("boot with the system volume", kernel, "exit=qemu", EXIT_SUCCESS, WITH_VOLUME,
-         disk=volume)
     case("boot with a damaged volume", kernel, "exit=qemu", EXIT_SUCCESS,
-         HEALTHY + ["[user ] init: no system volume: Damaged"],
+         BOOTED + ["[user ] init: no system volume: Damaged"],
          disk=volume[:20] + b"\xff" + volume[21:])
+    echo = bytearray(volume)
+    echo[volume.index(b"\x7fELF") + 5000] ^= 1
+    for name, disk, reason in [
+        ("damaged program", bytes(echo), "File(Damaged)"),
+        ("invalid program", system_volume(binaries, echo=b"not a program"), "Kernel(BadProgram)"),
+        ("huge program", system_volume(binaries, echo=bytes(300_000)), "TooLarge"),
+    ]:
+        case(f"boot with a volume holding a {name}", kernel, "exit=qemu", EXIT_SUCCESS,
+             BOOTED + [f"[user ] init: echo could not be loaded: {reason}"], disk=disk)
     for cpu in ("qemu64", "max"):
         case(f"file service with good and bad clients, {cpu}", kernel, "exit=qemu", EXIT_SUCCESS,
              ["[user ] init: storage test passed", "init finished", READY], cpu=cpu,
-             archive=binaries.storage_archive(), disk=storage_volume())
+             archive=binaries.storage_archive(), disk=storage_volume(binaries))
     # Interrupts reach the keyboard and the disk differently in each mode.
     for cpu in ("max", "qemu64,-x2apic"):
         case(f"typing and disk reads, {cpu}", kernel, "exit=qemu", EXIT_SUCCESS,
@@ -498,7 +514,7 @@ def build_identity(binaries: Binaries) -> dict:
         "loader_sha256": hashlib.sha256(binaries.loader).hexdigest(),
         "kernel_sha256": hashlib.sha256(binaries.kernel).hexdigest(),
         "programs_sha256": hashlib.sha256(binaries.archive()).hexdigest(),
-        "volume_sha256": hashlib.sha256(system_volume()).hexdigest(),
+        "volume_sha256": hashlib.sha256(system_volume(binaries)).hexdigest(),
         "configuration": "release",
         "target": "x86-64 UEFI",
         "emulator": (output_of(qemu(), "--version") or "unknown").splitlines()[0],
@@ -541,7 +557,7 @@ def snapshot(folder: Path) -> None:
         command = qemu_command(image, "max", "256M")
         command += ["-display", "none", "-serial", f"file:{serial}",
                     "-qmp", f"tcp:127.0.0.1:{port},server=on,wait=off",
-                    *disk_options(write_system_volume())]
+                    *disk_options(write_system_volume(binaries))]
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL)
         try:
             deadline = time.monotonic() + 120
@@ -586,7 +602,7 @@ def reproducible() -> Binaries:
             binaries = build(Path(folder))
             # The test programs are not in the image, but must not vary either.
             image = make_image(binaries.loader, binaries.kernel, binaries.archive(), "")
-            image += system_volume() + binaries.test_archive()
+            image += system_volume(binaries) + binaries.test_archive()
             image += binaries.hardware_archive() + binaries.storage_archive()
             digests.append(hashlib.sha256(image).hexdigest())
     if digests[0] != digests[1]:
@@ -611,12 +627,12 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.command == "build":
-        path, *_ = release_image()
-        print(f"built {path} and {write_system_volume()}")
+        path, binaries = release_image()
+        print(f"built {path} and {write_system_volume(binaries)}")
     elif args.command == "run":
-        path, *_ = release_image()
+        path, binaries = release_image()
         subprocess.run([*qemu_command(path, "max", "512M"), "-serial", "stdio",
-                        *disk_options(write_system_volume())])
+                        *disk_options(write_system_volume(binaries))])
     elif args.command == "check":
         check()
     elif args.command == "boot-test":

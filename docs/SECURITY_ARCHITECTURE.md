@@ -31,7 +31,7 @@ A test image replaces `init` with a program that starts a hostile one 28 times, 
 | Use privileged instructions, I/O ports or kernel interrupts | `halt`, `mask-interrupts`, `port-io`, `read-cr3`, `write-msr`, `load-tables`, `fake-timer` |
 | Use processor state that the kernel does not save | `vector-registers`, `x87` |
 | Bring down the kernel by crashing | `divide`, `invalid-opcode`, `breakpoint`, `single-step` |
-| Make the kernel read or write the wrong memory, or use a handle it does not hold | `system-calls`: 36 calls with bad arguments |
+| Make the kernel read or write the wrong memory, or use a handle it does not hold | `system-calls`: 38 calls with bad arguments |
 | Weaken the kernel through its flags or stack pointer | `alignment-flag`, `wild-stack` |
 | Use up handles or processes without limit | `handles`, and starting programs until refused |
 | Keep the processor for itself | `spin`, which runs for the whole test |
@@ -45,9 +45,13 @@ SMEP and SMAP are a second line of defence for mistakes in the kernel. The tests
 
 A second test image uses the release file service as good and bad clients would. A program that is given a directory cannot reach anything outside it, malformed requests are refused, a client that never reads its answers is dropped, and a damaged sector is reported and never returned as data.
 
+### Program files
+
+The same image loads program files that are cut short, have each byte of their headers changed in turn, ask for kernel addresses, or ask for memory that is writable and executable. None may harm the kernel. It also checks that loading needs a launcher handle, and that programs which claim as much memory as they can leave enough for the kernel.
+
 ## What is not enforced
 
-- **Volumes are not authenticated.** Their checksums detect accidents. Anyone who can write to the disk can replace its contents and the checksums too.
+- **Volumes are not authenticated.** Their checksums detect accidents. Anyone who can write to the disk can replace its contents and the checksums too, **including the programs on it**. Those still get only the handles that `init` gives them.
 - **No verified boot.** Anyone who can write to the boot partition can replace the kernel or its command line. The parser checks that a kernel is well formed, not that it is authentic.
 - No permissions beyond handles, no users, and no resource accounting apart from fixed limits. A program can use as much processor time as the scheduler gives it.
 - `SGDT` and similar instructions reveal kernel addresses to programs on processors without UMIP.

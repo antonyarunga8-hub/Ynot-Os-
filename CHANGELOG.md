@@ -26,9 +26,11 @@
 - Device interrupts through the I/O APIC and MSI-X.
 - Handles in messages, waiting for several channels at once, and sending without waiting.
 - A read-only volume format with a checksum in every sector, and a file service that runs as an isolated program.
-- Architecture documentation and decision records 0001 to 0011.
+- Loading programs from the system volume. The boot image now holds only `init` and the file service.
+- Architecture documentation and decision records 0001 to 0012.
 
 ### Security
 
 - Programs cannot use vector, floating-point, protection-key or segment-base instructions, because the kernel does not save that state.
+- Programs cannot claim the memory that the kernel may still need.
 - The kernel image is no longer reachable through the writable direct map.

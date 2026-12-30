@@ -13,6 +13,7 @@ Tests run the actual operating system. Compiling is not evidence that something 
 | Bad programs | Damaged archives, and an `init` that is missing, invalid, misplaced or failing | Same |
 | Devices | A program reads every sector of a disk with known contents, tries bad requests, then checks a line typed on the keyboard. Runs with both interrupt modes | Same |
 | File service | Listing and reading files of awkward sizes, paths that try to escape, bad requests, a client that never reads its answers, more clients than fit, four programs reading at once, and a damaged sector. Separately, a missing disk, a blank disk and a damaged volume | Same |
+| Program files | Programs loaded from a volume, and files that are damaged, invalid, too large, hostile or greedy for memory | Same |
 | Loader rejection | Truncated and invalid kernels | Same |
 | Reproducibility | Two builds in different directories give identical images | `tools/ynot.py repro` |
 
@@ -26,7 +27,7 @@ Isolation tests are checked too. When they were written, protections were remove
 - switching the address space, and the kernel stack, between threads
 - the ban on floating-point and vector instructions. Vector instructions are blocked by two settings, and the test notices only when both are gone.
 
-The device test was checked in the same way: it fails if the keyboard's interrupt or the disk's is cut off. So were the file service and handles in messages, by removing one protection at a time: dropping silent clients, closing unwanted handles, checking checksums, both rules about channel ends on their way, and closing unread handles.
+The device test was checked in the same way: it fails if the keyboard's interrupt or the disk's is cut off. So were the file service and handles in messages, by removing one protection at a time: dropping silent clients, closing unwanted handles, checking checksums, both rules about channel ends on their way, and closing unread handles. For program files: the launcher check, the ban on kernel addresses, and the memory kept for the kernel. The first version of that last test did not notice, and was corrected.
 
 ## Not covered yet
 

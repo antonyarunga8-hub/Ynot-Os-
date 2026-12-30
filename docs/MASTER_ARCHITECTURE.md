@@ -45,4 +45,4 @@ A modular monolithic kernel, as set out in [ADR 0001](DECISIONS/0001-modular-mon
 9. It calibrates the timer, enables interrupts and checks that ticks arrive.
 10. It starts the scheduler and tests it.
 11. It reads the ACPI tables and lists the PCI devices, then starts the keyboard and disk drivers.
-12. It starts `init`, the first program, and waits for it to end. `init` starts the file service, shows what is on the system volume, and ends. Then the system idles, because nothing uses the services yet.
+12. It starts `init`, the first program, and waits for it to end. `init` starts the file service, shows what is on the system volume, loads a program from it, and ends. Then the system idles, because nothing uses the services yet.

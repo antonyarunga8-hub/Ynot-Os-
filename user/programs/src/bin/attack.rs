@@ -228,6 +228,8 @@ fn bad_system_calls(channel: Handle) -> u32 {
         // Starting a program without the right to.
         (call::START, [own, good, 0, none], Error::BadHandle),
         (call::START, [0, good, 4, none], Error::BadHandle),
+        (call::LOAD, [own, good, none, 0], Error::BadHandle),
+        (call::LOAD, [none, good, none, 0], Error::BadHandle),
         (call::SEND, [open, good, 1, none], Error::Closed),
         (call::RECEIVE, [open, good, 16, 0], Error::Closed),
         // Giving away what it does not have, or an end through itself.

@@ -3,18 +3,19 @@
 use crate::sync::KernelLock;
 use crate::thread::{self, Completion, UserStart};
 use crate::user_space::UserSpace;
-use crate::{error, info, keyboard, virtio_block};
+use crate::{error, heap, info, keyboard, memory, virtio_block};
 use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use ynot_abi::{
     Error, ExitStatus, MAX_POLL, NO_HANDLE, PROGRAM_END, PROGRAM_START, STACK_SIZE, STACK_TOP,
 };
-use ynot_elf::Image;
+use ynot_elf::{Image, Segment};
 use ynot_kernel_core::archive::Archive;
 use ynot_kernel_core::channel::{self, Channel, Received, Sent, Side};
 use ynot_kernel_core::handles::HandleTable;
+use ynot_kernel_core::name::Name;
 use ynot_kernel_core::scheduler::ThreadId;
 use ynot_x86_paging::{Access, MapError, PAGE_SIZE};
 
@@ -24,9 +25,63 @@ const MAX_HANDLES: usize = 128;
 const _: () = assert!(MAX_POLL <= u64::BITS as usize);
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+static PROGRAMS: KernelLock<Option<Archive<'static>>> = KernelLock::new(None);
+
+/// One of the places for processes, until dropped.
+struct Slot;
+
+impl Slot {
+    fn take() -> Result<Self, Error> {
+        // Counted before checking, and uncounted by dropping.
+        let slot = Self;
+        if LIVE.fetch_add(1, Ordering::Relaxed) >= MAX_PROCESSES {
+            return Err(Error::LimitReached);
+        }
+        Ok(slot)
+    }
+}
+
 /// Processes whose memory has not been released yet.
 static LIVE: AtomicUsize = AtomicUsize::new(0);
-static PROGRAMS: KernelLock<Option<Archive<'static>>> = KernelLock::new(None);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        LIVE.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// The right to copy a program file and to claim memory for it. Only one thread
+/// has it at a time, which bounds the memory for copies, and makes sure that
+/// free memory is not counted twice.
+struct Loading;
+
+static IS_LOADING: AtomicBool = AtomicBool::new(false);
+
+impl Loading {
+    fn begin() -> Self {
+        while IS_LOADING.swap(true, Ordering::Acquire) {
+            thread::yield_now();
+        }
+        Self
+    }
+}
+
+impl Drop for Loading {
+    fn drop(&mut self) {
+        IS_LOADING.store(false, Ordering::Release);
+    }
+}
+
+/// Where a program file is.
+pub enum Source<'a> {
+    Archive,
+    /// In a running program's memory. Not trusted, and may change until copied.
+    Memory {
+        space: &'a UserSpace,
+        address: u64,
+        length: usize,
+    },
+}
 
 fn wake_waiter(waiter: Option<ThreadId>) {
     if let Some(waiter) = waiter {
@@ -134,16 +189,12 @@ pub enum Object {
 
 pub struct Process {
     id: u64,
-    pub name: &'static str,
+    pub name: Name,
     pub space: UserSpace,
     handles: KernelLock<HandleTable<Object>>,
     ended: Arc<Completion<ExitStatus>>,
-}
-
-impl Drop for Process {
-    fn drop(&mut self) {
-        LIVE.fetch_sub(1, Ordering::Relaxed);
-    }
+    /// Last, so that the memory is released first.
+    _slot: Slot,
 }
 
 fn load_error(error: MapError) -> Error {
@@ -156,6 +207,14 @@ fn load_error(error: MapError) -> Error {
 /// Builds the address space for a program file. Returns its entry point too.
 fn load(file: &[u8]) -> Result<(UserSpace, u64), Error> {
     let image = Image::parse(file, PROGRAM_START..PROGRAM_END).map_err(|_| Error::BadProgram)?;
+    // The kernel cannot do without memory, so what its heap may still need stays
+    // out of reach, with 4 MiB more for stacks, page tables and drivers.
+    let pages = |segment: &Segment| segment.mem_size.div_ceil(PAGE_SIZE) as usize;
+    let wanted =
+        image.segments().iter().map(pages).sum::<usize>() + (STACK_SIZE / PAGE_SIZE) as usize;
+    if memory::stats().free < wanted + heap::frames_to_limit() + 1024 {
+        return Err(Error::OutOfMemory);
+    }
     let mut space = UserSpace::new().map_err(load_error)?;
     for segment in image.segments() {
         let access = Access {
@@ -184,26 +243,39 @@ fn load(file: &[u8]) -> Result<(UserSpace, u64), Error> {
 /// Starts a program. `give` runs only once nothing can fail any more, and
 /// returns the objects that become the program's first handles, in order.
 fn start(
-    name: &str,
+    name: Name,
+    source: Source<'_>,
     give: impl FnOnce() -> Vec<Object>,
 ) -> Result<Arc<Completion<ExitStatus>>, Error> {
-    let archive = *PROGRAMS.lock();
-    let (name, file) = archive.and_then(|a| a.find(name)).ok_or(Error::NotFound)?;
-    if LIVE.fetch_add(1, Ordering::Relaxed) >= MAX_PROCESSES {
-        LIVE.fetch_sub(1, Ordering::Relaxed);
-        return Err(Error::LimitReached);
-    }
-    let (space, entry) = load(file).inspect_err(|_| {
-        LIVE.fetch_sub(1, Ordering::Relaxed);
-    })?;
+    let slot = Slot::take()?;
+    let loading = Loading::begin();
+    let (space, entry) = match source {
+        Source::Archive => {
+            let archive = *PROGRAMS.lock();
+            load(archive.and_then(|a| a.find(name)).ok_or(Error::NotFound)?)?
+        }
+        Source::Memory {
+            space,
+            address,
+            length,
+        } => {
+            let mut copy = Vec::new();
+            copy.try_reserve_exact(length)
+                .map_err(|_| Error::OutOfMemory)?;
+            copy.resize(length, 0);
+            space.read(address, &mut copy)?;
+            load(&copy)?
+        }
+    };
+    drop(loading);
     let ended = Arc::new(Completion::new());
-    // From here on, dropping the process undoes the count.
     let process = Process {
         id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
         name,
         space,
         handles: KernelLock::new(HandleTable::new(MAX_HANDLES)),
         ended: ended.clone(),
+        _slot: slot,
     };
     let prepared = thread::prepare(name).map_err(|_| Error::OutOfMemory)?;
     let mut argument = NO_HANDLE;
@@ -330,10 +402,16 @@ impl Process {
         object.map(drop).ok_or(Error::BadHandle)
     }
 
-    pub fn start_program(&self, launcher: u32, name: &str, give: u32) -> Result<u32, Error> {
-        if !matches!(self.object(launcher)?, Object::Launcher) {
-            return Err(Error::BadHandle);
+    /// The right to start programs.
+    pub fn check_launcher(&self, handle: u32) -> Result<(), Error> {
+        match self.object(handle)? {
+            Object::Launcher => Ok(()),
+            _ => Err(Error::BadHandle),
         }
+    }
+
+    /// The caller must have checked the launcher.
+    pub fn start_program(&self, name: Name, source: Source<'_>, give: u32) -> Result<u32, Error> {
         if give != NO_HANDLE {
             self.object(give)?;
         } else if self.handles.lock().room() == 0 {
@@ -341,7 +419,7 @@ impl Process {
         }
         // Only this process's one thread uses the table, so there is still room
         // afterwards, and `give` is still there.
-        let ended = start(name, || {
+        let ended = start(name, source, || {
             self.handles.lock().remove(give).into_iter().collect()
         })?;
         let inserted = self.handles.lock().insert(Object::Process(ended));
@@ -391,5 +469,6 @@ pub fn run_init() -> Result<ExitStatus, Error> {
         connect("keyboard", keyboard::serve)?,
         connect("disk", virtio_block::serve)?,
     ]);
-    Ok(start("init", || handles)?.wait())
+    let name = Name::new(b"init").ok_or(Error::NotFound)?;
+    Ok(start(name, Source::Archive, || handles)?.wait())
 }

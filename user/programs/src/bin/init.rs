@@ -1,33 +1,28 @@
-//! The first program. It checks that programs can talk, starts the file service,
-//! shows what is on the system volume, and ends.
+//! The first program. It starts the file service, shows what is on the system
+//! volume, loads a program from there, checks that they can talk, and ends.
 #![no_std]
 #![no_main]
 
+use core::ptr::addr_of_mut;
 use ynot_user::abi::devices::init;
 use ynot_user::abi::files::{FileError, Kind, MAX_FILE_NAME};
 use ynot_user::abi::{Error, ExitStatus};
-use ynot_user::files::{entry, mount, read_start};
+use ynot_user::files::{entry, load_program, mount, read_start};
 use ynot_user::{Handle, channel, close, print, receive, send, start, wait};
 
 ynot_user::program!(main);
 
 const MESSAGES: [&str; 3] = ["hello", "", "from another address space"];
 
+/// Holds a program file while it is loaded. Too large for the stack.
+static mut PROGRAM: [u8; 256 << 10] = [0; 256 << 10];
+
 fn main(launcher: Option<Handle>) -> u32 {
     let Some(launcher) = launcher else {
         return 1;
     };
-    match talk_to_echo(launcher) {
-        Ok(true) => {
-            print!("echo service answered {} messages", MESSAGES.len());
-            // A machine without a system volume is worth reporting, but works.
-            match use_volume(launcher) {
-                Ok(true) => {}
-                Ok(false) => return 4,
-                Err(problem) => print!("no system volume: {problem:?}"),
-            }
-            0
-        }
+    match run(launcher) {
+        Ok(true) => 0,
         Ok(false) => 2,
         Err(error) => {
             print!("failed: {error:?}");
@@ -36,30 +31,18 @@ fn main(launcher: Option<Handle>) -> u32 {
     }
 }
 
-fn talk_to_echo(launcher: Handle) -> Result<bool, Error> {
-    let (ours, theirs) = channel()?;
-    let echo = start(launcher, "echo", Some(theirs))?;
-    let mut buffer = [0; 64];
-    for message in MESSAGES {
-        send(ours, message.as_bytes())?;
-        if receive(ours, &mut buffer)? != message.as_bytes() {
-            return Ok(false);
-        }
+/// Returns whether every program behaved. A machine without a system volume, or
+/// with a damaged one, is worth reporting but works.
+fn run(launcher: Handle) -> Result<bool, Error> {
+    let (root, theirs) = channel()?;
+    let service = start(launcher, "files", Some(theirs))?;
+    let mut good = true;
+    match mount(root, Handle(init::DISK)).and_then(|()| show(root)) {
+        Ok(()) => good = talk_to_echo(launcher, root)?,
+        Err(problem) => print!("no system volume: {problem:?}"),
     }
-    close(ours)?;
-    Ok(wait(echo)? == ExitStatus::Exited(0))
-}
-
-/// Returns whether the file service ended as it should.
-fn use_volume(launcher: Handle) -> Result<bool, FileError> {
-    let lost = |_: Error| FileError::NoAnswer;
-    let (root, theirs) = channel().map_err(lost)?;
-    let service = start(launcher, "files", Some(theirs)).map_err(lost)?;
-    let shown = mount(root, Handle(init::DISK)).and_then(|()| show(root));
-    close(root).map_err(lost)?;
-    let ended = wait(service).map_err(lost)?;
-    shown?;
-    Ok(ended == ExitStatus::Exited(0))
+    close(root)?;
+    Ok(wait(service)? == ExitStatus::Exited(0) && good)
 }
 
 fn show(root: Handle) -> Result<(), FileError> {
@@ -78,4 +61,29 @@ fn show(root: Handle) -> Result<(), FileError> {
     let length = read_start(root, "welcome.txt", &mut text)?;
     print!("{}", text[..length].trim_ascii_end().escape_ascii());
     Ok(())
+}
+
+fn talk_to_echo(launcher: Handle, root: Handle) -> Result<bool, Error> {
+    // SAFETY: this program has one thread, and this is the only reference.
+    let buffer = unsafe { &mut *addr_of_mut!(PROGRAM) };
+    let (ours, theirs) = channel()?;
+    let echo = match load_program(launcher, root, "programs/echo", "echo", buffer, theirs) {
+        Ok(echo) => echo,
+        Err(problem) => {
+            print!("echo could not be loaded: {problem:?}");
+            close(ours)?;
+            close(theirs)?;
+            return Ok(true);
+        }
+    };
+    let mut buffer = [0; 64];
+    for message in MESSAGES {
+        send(ours, message.as_bytes())?;
+        if receive(ours, &mut buffer)? != message.as_bytes() {
+            return Ok(false);
+        }
+    }
+    close(ours)?;
+    print!("echo service answered {} messages", MESSAGES.len());
+    Ok(wait(echo)? == ExitStatus::Exited(0))
 }

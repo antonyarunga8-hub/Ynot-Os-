@@ -3,14 +3,20 @@
 #![no_std]
 #![no_main]
 
+use core::ptr::addr_of_mut;
 use ynot_programs::check_files;
 use ynot_user::abi::devices::init;
 use ynot_user::abi::files::{FileError, Kind, MAX_FILE_NAME};
-use ynot_user::abi::{Error, ExitStatus, MAX_MESSAGE};
-use ynot_user::files::{entry, info, mount, open, read, read_start};
-use ynot_user::{Handle, channel, close, print, receive, send, send_handle, start, wait};
+use ynot_user::abi::{Error, ExitStatus, MAX_MESSAGE, MAX_PROGRAM, call};
+use ynot_user::files::{entry, info, load_program, mount, open, read, read_start, read_whole};
+use ynot_user::{
+    Handle, channel, close, load, print, raw_call, receive, send, send_handle, start, wait,
+};
 
 ynot_user::program!(main);
+
+/// Holds program files. Too large for the stack.
+static mut PROGRAM: [u8; 256 << 10] = [0; 256 << 10];
 
 const LAUNCHER: Handle = Handle(init::LAUNCHER);
 
@@ -44,7 +50,12 @@ fn run() -> Outcome {
     bad_requests(root)?;
     silent_client(root)?;
     many_clients(root)?;
-    programs(root)?;
+    // SAFETY: this program has one thread, and this is the only reference.
+    let buffer = unsafe { &mut *addr_of_mut!(PROGRAM) };
+    programs(root, buffer)?;
+    bad_programs(root, buffer)?;
+    // Memory is available again.
+    programs(root, buffer)?;
 
     // Still in order after all that, and ends once nobody uses it.
     contents(root)?;
@@ -63,8 +74,9 @@ fn expect(what: Result<Handle, FileError>, error: FileError, problem: &'static s
 }
 
 fn contents(root: Handle) -> Outcome {
-    const NAMES: [(&str, Kind); 3] = [
+    const NAMES: [(&str, Kind); 4] = [
         ("damaged", Kind::File),
+        ("programs", Kind::Directory),
         ("sizes", Kind::Directory),
         ("text", Kind::Directory),
     ];
@@ -189,17 +201,175 @@ fn many_clients(root: Handle) -> Outcome {
     close(again).map_err(|_| "a handle did not close")
 }
 
-/// Several programs read at once, each with its own channel.
-fn programs(root: Handle) -> Outcome {
-    let begin = || {
+/// Several programs, loaded from the volume, read it at once. Each has its own
+/// channel.
+fn programs(root: Handle, buffer: &mut [u8]) -> Outcome {
+    let mut begin = || {
         let directory = open(root, "sizes").map_err(|_| "sizes did not open")?;
-        start(LAUNCHER, "reader", Some(directory)).map_err(|_| "no reader")
+        load_program(
+            LAUNCHER,
+            root,
+            "programs/reader",
+            "reader",
+            buffer,
+            directory,
+        )
+        .map_err(|_| "a reader was not loaded")
     };
     let readers = [begin()?, begin()?, begin()?, begin()?];
     for reader in readers {
-        if wait(reader) != Ok(ExitStatus::Exited(0)) {
+        if wait(reader) != Ok(ExitStatus::Exited(0)) || close(reader).is_err() {
             return Err("a reader failed");
         }
+    }
+    Ok(())
+}
+
+// Offsets in a program file, which starts with an ELF header and a table with
+// an entry for each of up to three segments.
+const TABLE: usize = 64;
+const TABLE_ENTRY: usize = 56;
+const TABLE_END: usize = TABLE + 3 * TABLE_ENTRY;
+const FLAGS: usize = 4;
+const ADDRESS: usize = 16;
+const MEMORY_SIZE: usize = 40;
+
+/// Program files that must not start, or must not harm anything if they do.
+fn bad_programs(root: Handle, buffer: &mut [u8]) -> Outcome {
+    let length = read_whole(root, "programs/echo", buffer)
+        .map_err(|_| "echo could not be read")?
+        .len();
+    let file = &mut buffer[..length];
+
+    for size in (0..TABLE_END).chain((TABLE_END..length / 2).step_by(997)) {
+        if load(LAUNCHER, "short", &file[..size], None) != Err(Error::BadProgram) {
+            return Err("an incomplete program was accepted");
+        }
+    }
+    // Some of these are harmless and start. Without a handle, echo ends at once.
+    for position in 0..TABLE_END {
+        file[position] ^= 0xFF;
+        match load(LAUNCHER, "damaged", file, None) {
+            Ok(process) => {
+                let ended = wait(process).and_then(|_| close(process));
+                ended.map_err(|_| "a damaged program did not end")?;
+            }
+            Err(Error::BadProgram) => {}
+            Err(_) => return Err("a damaged program gave the wrong error"),
+        }
+        file[position] ^= 0xFF;
+    }
+    // In the kernel's half of memory, then writable and executable at once.
+    for (offset, value) in [(ADDRESS + 7, 0xFF), (FLAGS, 7)] {
+        let old = core::mem::replace(&mut file[TABLE + offset], value);
+        if load(LAUNCHER, "hostile", file, None) != Err(Error::BadProgram) {
+            return Err("a hostile program was accepted");
+        }
+        file[TABLE + offset] = old;
+    }
+
+    let refused = |name: &str, file: &[u8], error| load(LAUNCHER, name, file, None) == Err(error);
+    // SAFETY: never read. The kernel must refuse these addresses.
+    let kernel = unsafe { core::slice::from_raw_parts(0x7FFF_FFF0_0000 as *const u8, 4096) };
+    if !refused("", file, Error::BadProgram)
+        || !refused("a\nb", file, Error::BadProgram)
+        || !refused("seventeen-letters", file, Error::TooLong)
+        || !refused("outside", kernel, Error::BadAddress)
+        || load(root, "echo", file, None) != Err(Error::BadHandle)
+    {
+        return Err("a bad call was not refused");
+    }
+    let good = file.as_ptr() as u64;
+    let descriptions = [
+        ([good, 4, good, MAX_PROGRAM as u64 + 1], Error::TooLong),
+        ([good, 4, good, u64::MAX], Error::TooLong),
+        ([1 << 63, 4, good, 4], Error::BadAddress),
+    ];
+    for (description, error) in descriptions {
+        let address = description.as_ptr() as u64;
+        // SAFETY: the kernel only reads, and checks what it reads.
+        let (status, _) = unsafe { raw_call(call::LOAD, [LAUNCHER.0 as u64, address, 0, 0]) };
+        if status != error as u64 {
+            return Err("a bad description was not refused");
+        }
+    }
+    // SAFETY: as above.
+    let (status, _) = unsafe { raw_call(call::LOAD, [LAUNCHER.0 as u64, 1 << 63, 0, 0]) };
+    if status != Error::BadAddress as u64 {
+        return Err("a description outside the program was accepted");
+    }
+    hungry_programs(file)
+}
+
+/// Programs that claim a lot of memory are refused before the kernel runs out.
+fn hungry_programs(file: &mut [u8]) -> Outcome {
+    let size_field = |entry: usize| TABLE + entry * TABLE_ENTRY + MEMORY_SIZE;
+    let last = (0..3).rev().find(|entry| {
+        let field = &file[size_field(*entry)..][..8];
+        field.iter().any(|byte| *byte != 0)
+    });
+    let field = size_field(last.ok_or("echo has no segments")?);
+
+    let mut running = [None; 40];
+    let mut count = 0;
+    let mut size = 15u64 << 20;
+    let mut claimed = 0;
+    // Smaller and smaller, until nothing worth having is left.
+    while size > 64 << 10 {
+        file[field..field + 8].copy_from_slice(&size.to_le_bytes());
+        let (ours, theirs) = channel().map_err(|_| "no channel")?;
+        match load(LAUNCHER, "hungry", file, Some(theirs)) {
+            Ok(process) => {
+                running[count] = Some((ours, process));
+                count += 1;
+                claimed += size;
+            }
+            Err(Error::OutOfMemory) => {
+                close(theirs).map_err(|_| "a handle did not close")?;
+                close(ours).map_err(|_| "a handle did not close")?;
+                size /= 2;
+            }
+            Err(_) => return Err("the memory limit did not apply"),
+        }
+    }
+    // The machine has 256 MiB, of which the kernel's heap may need 64.
+    if !(100 << 20..190 << 20).contains(&claimed) {
+        print!("claimed {} KiB", claimed >> 10);
+        return Err("programs could claim too much or too little memory");
+    }
+    kernel_still_has_memory()?;
+    for (channel, process) in running.into_iter().flatten() {
+        let ended = close(channel).and_then(|()| wait(process));
+        if ended != Ok(ExitStatus::Exited(0)) || close(process).is_err() {
+            return Err("a hungry program did not end");
+        }
+    }
+    Ok(())
+}
+
+/// Makes the kernel store hundreds of messages, which it needs memory for.
+fn kernel_still_has_memory() -> Outcome {
+    let mut channels = [None; 60];
+    let mut count = 0;
+    while count < channels.len() {
+        match channel() {
+            Ok(ends) => channels[count] = Some(ends),
+            Err(_) => break,
+        }
+        count += 1;
+    }
+    if count < 20 {
+        return Err("there were too few handles left");
+    }
+    for (a, b) in channels.into_iter().flatten() {
+        for _ in 0..4 {
+            let sent = send(a, &[1; MAX_MESSAGE]).and_then(|()| send(b, &[2; MAX_MESSAGE]));
+            sent.map_err(|_| "a message was not sent")?;
+        }
+    }
+    for (a, b) in channels.into_iter().flatten() {
+        let closed = close(a).and_then(|()| close(b));
+        closed.map_err(|_| "a handle did not close")?;
     }
     Ok(())
 }

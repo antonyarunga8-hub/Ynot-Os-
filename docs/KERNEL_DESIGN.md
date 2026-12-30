@@ -75,12 +75,15 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - Every address space shares the kernel's upper half. All its top-level entries exist before the first program does, so a later kernel mapping appears everywhere. The kernel refuses to map anything outside them.
 - **Invariant:** the kernel never follows a program's pointer. It checks the range, looks each page up in the program's tables, and copies through the direct map.
 - An exception in a program ends that program. Its handles close at once, which its peers notice, and the reaper releases its memory.
-- Limits: 32 processes, 128 handles each, 16 MiB of program image.
+- `init` and `files` come from the boot archive. Other programs are loaded from the system volume: a program reads the file and passes its contents to the kernel ([ADR 0012](DECISIONS/0012-loading-programs.md)).
+- **Invariant:** the kernel copies a program file before checking it, so that nothing can change it in between. It copies one at a time.
+- **Invariant:** starting a program leaves enough free memory for the kernel heap to grow to its limit, plus 4 MiB. Otherwise it fails.
+- Limits: 32 processes, 128 handles each, 16 MiB of program image, 1 MiB for a program file.
 
 ### System calls (`syscall.rs`, `abi`)
 
 - Programs use `int 0x80`. Entry goes through the same path as exceptions, on the thread's own kernel stack, with interrupts on during the call.
-- There are ten calls: exit, log, channel, send, receive, close, start, wait, poll and try-send. The `abi` crate documents them. They are not stable.
+- There are eleven calls: exit, log, channel, send, receive, close, start, load, wait, poll and try-send. The `abi` crate documents them. They are not stable.
 - **Invariant:** a program can act only on objects it holds a handle to. Starting programs needs a launcher handle, which only `init` receives. Writing to the log is the one exception, for debugging.
 - Log text from programs is limited to printable ASCII and labelled with the program's name, so it cannot imitate the kernel.
 

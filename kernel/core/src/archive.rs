@@ -4,10 +4,13 @@
 //! entry a zero-padded name, an offset and a length. `tools/image.py` writes it.
 //! Input is treated as hostile; no input may cause a panic.
 
+use crate::name::Name;
+use ynot_abi::MAX_NAME;
+
 const MAGIC: &[u8; 8] = b"YNOTPROG";
 const VERSION: u32 = 1;
 const HEADER: usize = 16;
-const NAME: usize = 16;
+const NAME: usize = MAX_NAME;
 const ENTRY: usize = NAME + 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,7 +62,7 @@ impl<'a> Archive<'a> {
         Ok(this)
     }
 
-    fn entry(&self, index: usize) -> Result<(&'a str, &'a [u8]), ArchiveError> {
+    fn entry(&self, index: usize) -> Result<(Name, &'a [u8]), ArchiveError> {
         let start = HEADER + index * ENTRY;
         let field = self
             .data
@@ -67,11 +70,10 @@ impl<'a> Archive<'a> {
             .ok_or(ArchiveError::Truncated)?;
         let length = field.iter().position(|b| *b == 0).unwrap_or(NAME);
         let (name, padding) = field.split_at(length);
-        let valid = |b: &u8| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-';
-        if name.is_empty() || !name.iter().all(valid) || padding.iter().any(|b| *b != 0) {
+        if padding.iter().any(|b| *b != 0) {
             return Err(ArchiveError::BadName);
         }
-        let name = core::str::from_utf8(name).map_err(|_| ArchiveError::BadName)?;
+        let name = Name::new(name).ok_or(ArchiveError::BadName)?;
         let offset = u32_at(self.data, start + NAME)? as usize;
         let length = u32_at(self.data, start + NAME + 4)? as usize;
         let file = offset
@@ -81,12 +83,15 @@ impl<'a> Archive<'a> {
         Ok((name, file))
     }
 
-    pub fn entries(&self) -> impl Iterator<Item = (&'a str, &'a [u8])> + '_ {
+    pub fn entries(&self) -> impl Iterator<Item = (Name, &'a [u8])> + '_ {
         (0..self.count).filter_map(|index| self.entry(index).ok())
     }
 
-    pub fn find(&self, name: &str) -> Option<(&'a str, &'a [u8])> {
-        self.entries().find(|(entry, _)| *entry == name)
+    pub fn find(&self, name: Name) -> Option<&'a [u8]> {
+        let mut entries = self.entries();
+        entries
+            .find(|(entry, _)| *entry == name)
+            .map(|(_, file)| file)
     }
 }
 
@@ -113,9 +118,10 @@ mod tests {
     fn finds_programs_by_name() {
         let data = build(&[("init", 64, 3), ("echo-2", 67, 2)], b"abcde");
         let archive = Archive::parse(&data).unwrap();
-        assert_eq!(archive.find("init"), Some(("init", &b"abc"[..])));
-        assert_eq!(archive.find("echo-2"), Some(("echo-2", &b"de"[..])));
-        assert_eq!(archive.find("echo"), None);
+        let find = |name: &str| archive.find(Name::new(name.as_bytes()).unwrap());
+        assert_eq!(find("init"), Some(&b"abc"[..]));
+        assert_eq!(find("echo-2"), Some(&b"de"[..]));
+        assert_eq!(find("echo"), None);
         assert_eq!(archive.entries().count(), 2);
     }
 

@@ -1,9 +1,9 @@
 //! Safe access to the file service. A handle to it stands for one file or
 //! directory, and closing the handle is all that ends its use.
 
-use crate::{Handle, close, receive_handle, send, send_handle};
-use ynot_abi::MAX_MESSAGE;
+use crate::{Handle, close, load, receive_handle, send, send_handle};
 use ynot_abi::files::{FileError, FileRequest, Info, MAX_FILE_NAME, MAX_READ, MAX_REQUEST};
+use ynot_abi::{Error, MAX_MESSAGE};
 
 /// Waits for an answer and returns what follows its status.
 fn answer(
@@ -97,4 +97,43 @@ pub fn read_start(directory: Handle, path: &str, buffer: &mut [u8]) -> Result<us
     let length = read(file, 0, buffer);
     close(file).map_err(|_| FileError::NoAnswer)?;
     length
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoadError {
+    /// The program could not be read.
+    File(FileError),
+    /// The program is larger than the buffer.
+    TooLarge,
+    /// The kernel did not start it.
+    Kernel(Error),
+}
+
+/// Reads a file that must fit in `buffer`, and returns the part that holds it.
+pub fn read_whole<'a>(
+    directory: Handle,
+    path: &str,
+    buffer: &'a mut [u8],
+) -> Result<&'a [u8], LoadError> {
+    let file = open(directory, path).map_err(LoadError::File)?;
+    let length = info(file).and_then(|info| Ok((info.length, read(file, 0, buffer)?)));
+    close(file).map_err(LoadError::Kernel)?;
+    match length.map_err(LoadError::File)? {
+        (length, read) if length == read as u64 => Ok(&buffer[..read]),
+        _ => Err(LoadError::TooLarge),
+    }
+}
+
+/// Starts a program from a file, which passes through `buffer`. `give` moves to
+/// the program, but stays here if this fails.
+pub fn load_program(
+    launcher: Handle,
+    directory: Handle,
+    path: &str,
+    name: &str,
+    buffer: &mut [u8],
+    give: Handle,
+) -> Result<Handle, LoadError> {
+    let file = read_whole(directory, path, buffer)?;
+    load(launcher, name, file, Some(give)).map_err(LoadError::Kernel)
 }

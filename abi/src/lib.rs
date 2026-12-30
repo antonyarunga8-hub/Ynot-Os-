@@ -49,6 +49,25 @@ pub mod call {
     pub const POLL: u64 = 8;
     /// As [`SEND`], but fails instead of waiting.
     pub const TRY_SEND: u64 = 9;
+    /// (launcher, address of a [`ProgramFile`], handle to give or [`NO_HANDLE`])
+    /// -> process. As [`START`], but with a program from the caller's memory.
+    ///
+    /// [`NO_HANDLE`]: super::NO_HANDLE
+    /// [`ProgramFile`]: super::ProgramFile
+    pub const LOAD: u64 = 10;
+}
+
+/// Describes a program to load, which must follow the same rules as the ones in
+/// the boot archive.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct ProgramFile {
+    /// 1 to 16 lower-case letters, digits and hyphens.
+    pub name_address: u64,
+    pub name_length: u64,
+    pub address: u64,
+    /// At most [`MAX_PROGRAM`].
+    pub length: u64,
 }
 
 /// Stands for "none" where a handle is optional.
@@ -58,6 +77,8 @@ pub const MAX_LOG: usize = 200;
 pub const MAX_MESSAGE: usize = 1024;
 pub const MAX_NAME: usize = 16;
 pub const MAX_POLL: usize = 64;
+/// The largest program file that can be loaded.
+pub const MAX_PROGRAM: usize = 1 << 20;
 
 /// Where a program's segments may be placed. Everything outside is refused.
 pub const PROGRAM_START: u64 = 0x40_0000;
@@ -95,7 +116,7 @@ errors! {
     LimitReached = 6,
     OutOfMemory = 7,
     NotFound = 8,
-    /// The program file was rejected.
+    /// The program file or its name was rejected.
     BadProgram = 9,
     /// The channel end holds an unread handle, so it cannot be sent.
     Busy = 10,
