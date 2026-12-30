@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use ynot_kernel_core::frames::FRAME_SIZE;
 use ynot_x86_paging::Access;
 
-const BASE: u64 = 0xFFFF_F000_0000_0000;
+pub const BASE: u64 = 0xFFFF_F000_0000_0000;
 /// Address space per stack. Everything below the stack itself is guard.
 const SLOT_SIZE: u64 = 64 << 10;
 const STACK_SIZE: u64 = 32 << 10;

@@ -15,18 +15,23 @@ mod interrupts;
 mod log;
 mod memory;
 mod paging;
+mod process;
 mod qemu;
 mod serial;
 mod stack;
 mod sync;
+mod syscall;
 mod thread;
 mod thread_tests;
+mod user_space;
 
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::arch::global_asm;
 use core::slice;
+use ynot_abi::ExitStatus;
 use ynot_boot_protocol::{BootInfo, MemoryKind, MemoryRegion};
+use ynot_kernel_core::archive::Archive;
 use ynot_kernel_core::cmdline::CommandLine;
 
 // The loader enters here with the BootInfo address in RDI and no usable stack.
@@ -53,9 +58,9 @@ extern "C" fn kernel_main(info: *const BootInfo) -> ! {
     if let Err(error) = info.validate() {
         panic!("boot information rejected: {error:?}");
     }
-    // SAFETY: validated above; the loader initialised both arrays with these
+    // SAFETY: validated above; the loader initialised all three arrays with these
     // lengths inside the direct map.
-    let (regions, cmdline) = unsafe {
+    let (regions, cmdline, programs) = unsafe {
         (
             slice::from_raw_parts(
                 (info.direct_map_base + info.regions_phys) as *const MemoryRegion,
@@ -64,6 +69,10 @@ extern "C" fn kernel_main(info: *const BootInfo) -> ! {
             slice::from_raw_parts(
                 (info.direct_map_base + info.cmdline_phys) as *const u8,
                 info.cmdline_len as usize,
+            ),
+            slice::from_raw_parts(
+                (info.direct_map_base + info.programs_phys) as *const u8,
+                info.programs_len as usize,
             ),
         )
     };
@@ -98,7 +107,8 @@ extern "C" fn kernel_main(info: *const BootInfo) -> ! {
     let command_text = String::from(cmdline.as_str());
     let cmdline = CommandLine::new(&command_text);
     let regions = &Vec::from(regions)[..];
-    // SAFETY: the page tables were relocated by `boot_memory`, and the three
+    let programs: &'static [u8] = Vec::from(programs).leak();
+    // SAFETY: the page tables were relocated by `boot_memory`, and the four
     // bindings above shadow every reference into loader memory.
     let reclaimed = unsafe { memory::reclaim_loader(info, regions) };
     info!("memory", "reclaimed {} KiB from the loader", reclaimed * 4);
@@ -134,6 +144,16 @@ extern "C" fn kernel_main(info: *const BootInfo) -> ! {
         info!("video", "no framebuffer, serial output only");
     }
 
+    match Archive::parse(programs) {
+        Ok(archive) => process::install(archive),
+        Err(error) => panic!("program archive rejected: {error:?}"),
+    }
+    match process::run_init() {
+        Ok(ExitStatus::Exited(0)) => info!("process", "init finished"),
+        Ok(status) => panic!("init failed: {status:?}"),
+        Err(error) => panic!("init could not start: {error:?}"),
+    }
+
     let memory = memory::stats();
     info!(
         "memory",
@@ -145,6 +165,13 @@ extern "C" fn kernel_main(info: *const BootInfo) -> ! {
         faults::inject(name, info);
         #[cfg(not(feature = "fault-injection"))]
         info!("boot", "ignoring fault={name}: not a fault-injection build");
+    }
+    #[cfg(feature = "fault-injection")]
+    if cmdline.get("stress") == Some("processes") {
+        match faults::repeat_init() {
+            Ok(count) => info!("process", "stress test passed ({count} runs)"),
+            Err(error) => panic!("stress test: {error}"),
+        }
     }
     #[cfg(feature = "fault-injection")]
     if cmdline.get("stress") == Some("threads") {
@@ -163,7 +190,7 @@ extern "C" fn kernel_main(info: *const BootInfo) -> ! {
 
     info!("boot", "boot sequence complete");
     qemu::exit_if_requested(qemu::Outcome::Success);
-    info!("boot", "no programs to run yet: processor idle");
+    info!("boot", "every program has ended: processor idle");
     loop {
         thread::block();
     }

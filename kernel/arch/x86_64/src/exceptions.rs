@@ -1,15 +1,18 @@
 //! Exception and interrupt entry, and exception decoding and reporting.
 
 use crate::gdt::{self, TablePointer};
+use crate::syscall::{self, Outcome};
 use crate::{cpu, error, info, interrupts, qemu, thread};
 use core::arch::{asm, global_asm};
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicU64, Ordering};
+use ynot_abi::ExitStatus;
 
 const VECTORS: usize = 256;
 const FIRST_INTERRUPT: u64 = 32;
 const BREAKPOINT: u64 = 3;
 const PAGE_FAULT: u64 = 14;
+const SYSTEM_CALL: u64 = ynot_abi::VECTOR as u64;
 
 /// Register state at the point of the exception. The layout matches the push
 /// order in the assembly below.
@@ -85,6 +88,11 @@ exception_common:
     push r14
     push r15
     cld
+    // A program controls its flags. Clear AC, which would suspend SMAP. The
+    // CLAC instruction does not exist on every processor.
+    pushfq
+    and qword ptr [rsp], ~{flag_ac}
+    popfq
     mov rdi, rsp
     call {dispatch}
     pop r15
@@ -120,6 +128,7 @@ exception_stubs:
 .section .text
 "#,
     dispatch = sym dispatch,
+    flag_ac = const cpu::FLAG_AC,
 );
 
 unsafe extern "C" {
@@ -150,12 +159,14 @@ impl Gate {
         reserved: 0,
     };
 
-    fn interrupt(handler: u64, ist: u8) -> Self {
+    /// `from_user` lets programs raise the vector with an `int` instruction.
+    fn interrupt(handler: u64, ist: u8, from_user: bool) -> Self {
         Self {
             offset_low: handler as u16,
             selector: gdt::KERNEL_CODE,
             ist,
-            attributes: 0x8E, // present, ring 0, interrupt gate
+            // Present interrupt gate, for ring 3 or ring 0.
+            attributes: if from_user { 0xEE } else { 0x8E },
             offset_middle: (handler >> 16) as u16,
             offset_high: (handler >> 32) as u32,
             reserved: 0,
@@ -184,7 +195,7 @@ pub unsafe fn init() {
                 18 => gdt::IST_MACHINE_CHECK,
                 _ => 0,
             };
-            *gate = Gate::interrupt(*stub, ist);
+            *gate = Gate::interrupt(*stub, ist, vector as u64 == SYSTEM_CALL);
         }
         let pointer = TablePointer {
             limit: size_of::<[Gate; VECTORS]>() as u16 - 1,
@@ -237,7 +248,24 @@ fn name(vector: u64) -> &'static str {
     }
 }
 
-extern "C" fn dispatch(frame: &TrapFrame) {
+/// Double faults, non-maskable interrupts and machine checks are not caused by
+/// what a program does, and run on their own stacks. They are always fatal.
+fn is_program_fault(vector: u64) -> bool {
+    vector < FIRST_INTERRUPT && !matches!(vector, 2 | 8 | 18)
+}
+
+extern "C" fn dispatch(frame: &mut TrapFrame) {
+    let from_user = frame.cs & 3 == 3;
+    if from_user && (frame.vector == SYSTEM_CALL || is_program_fault(frame.vector)) {
+        // Read first: another thread may fault once interrupts are on.
+        let cr2 = cpu::read_cr2();
+        // SAFETY: this is the thread's own stack, and it holds no locks.
+        unsafe { cpu::enable_interrupts() };
+        if serve_program(frame, cr2) {
+            thread::exit();
+        }
+        return;
+    }
     if frame.vector == BREAKPOINT {
         BREAKPOINTS.fetch_add(1, Ordering::Relaxed);
         info!("cpu", "breakpoint at {:#x}, resuming", frame.rip);
@@ -249,6 +277,53 @@ extern "C" fn dispatch(frame: &TrapFrame) {
     report(frame);
     qemu::exit_if_requested(qemu::Outcome::Failure);
     cpu::halt()
+}
+
+/// Handles a system call or stops a program that faulted. Returns whether the
+/// thread must exit. It exits in the caller, once everything here is dropped.
+fn serve_program(frame: &mut TrapFrame, cr2: u64) -> bool {
+    let process = thread::current_process().expect("user mode without a process");
+    let status = if frame.vector == SYSTEM_CALL {
+        let arguments = [frame.rdi, frame.rsi, frame.rdx, frame.r10];
+        match syscall::handle_call(&process, frame.rax, arguments) {
+            Outcome::Return(status, value) => {
+                (frame.rax, frame.rdx) = (status, value);
+                return false;
+            }
+            Outcome::Exit(status) => status,
+        }
+    } else {
+        error!(
+            "process",
+            "'{}' caused exception {} ({}) at {:#x}",
+            process.name,
+            frame.vector,
+            name(frame.vector),
+            frame.rip
+        );
+        if frame.vector == PAGE_FAULT {
+            report_page_fault(frame.error_code, cr2);
+        }
+        ExitStatus::Faulted(frame.vector as u8)
+    };
+    process.finish(status);
+    true
+}
+
+fn report_page_fault(error_code: u64, address: u64) {
+    let access = if error_code & 16 != 0 {
+        "instruction fetch"
+    } else if error_code & 2 != 0 {
+        "write"
+    } else {
+        "read"
+    };
+    let cause = if error_code & 1 != 0 {
+        "protection violation"
+    } else {
+        "page not mapped"
+    };
+    error!("cpu", "{access} at {address:#x}: {cause}");
 }
 
 fn report(f: &TrapFrame) {
@@ -265,19 +340,7 @@ fn report(f: &TrapFrame) {
         error!("cpu", "in thread '{name}'");
     }
     if f.vector == PAGE_FAULT {
-        let access = if f.error_code & 16 != 0 {
-            "instruction fetch"
-        } else if f.error_code & 2 != 0 {
-            "write"
-        } else {
-            "read"
-        };
-        let cause = if f.error_code & 1 != 0 {
-            "protection violation"
-        } else {
-            "page not mapped"
-        };
-        error!("cpu", "{access} at {cr2:#x}: {cause}");
+        report_page_fault(f.error_code, cr2);
     }
     error!(
         "cpu",

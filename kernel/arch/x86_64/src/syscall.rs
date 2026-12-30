@@ -1,0 +1,106 @@
+//! System calls. Everything a program passes in is untrusted.
+
+use crate::process::Process;
+use crate::user_space::BadAddress;
+use crate::{cpu, log};
+use alloc::boxed::Box;
+use alloc::vec;
+use core::fmt::{self, Write};
+use ynot_abi::{Error, ExitStatus, MAX_LOG, MAX_MESSAGE, MAX_NAME, call};
+
+pub enum Outcome {
+    /// The status and value registers.
+    Return(u64, u64),
+    Exit(ExitStatus),
+}
+
+impl From<BadAddress> for Error {
+    fn from(_: BadAddress) -> Self {
+        Self::BadAddress
+    }
+}
+
+/// Program text with everything but printable ASCII replaced, so that it can
+/// neither start a line that looks like the kernel's nor control a terminal.
+struct Printable<'a>(&'a [u8]);
+
+impl fmt::Display for Printable<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for byte in self.0 {
+            let shown = matches!(byte, b' '..=b'~');
+            f.write_char(if shown { *byte as char } else { '?' })?;
+        }
+        Ok(())
+    }
+}
+
+fn handle(value: u64) -> Result<u32, Error> {
+    u32::try_from(value).map_err(|_| Error::BadHandle)
+}
+
+/// A length or capacity, which must not exceed `limit`.
+fn length(value: u64, limit: usize) -> Result<usize, Error> {
+    match usize::try_from(value) {
+        Ok(length) if length <= limit => Ok(length),
+        _ => Err(Error::TooLong),
+    }
+}
+
+pub fn handle_call(process: &Process, number: u64, arguments: [u64; 4]) -> Outcome {
+    // With AC set, SMAP would not protect the kernel. Entry clears it.
+    assert!(cpu::flags() & cpu::FLAG_AC == 0, "AC set in the kernel");
+    if number == call::EXIT {
+        return Outcome::Exit(ExitStatus::Exited(arguments[0] as u32));
+    }
+    match perform(process, number, arguments) {
+        Ok(value) => Outcome::Return(0, value),
+        Err(error) => Outcome::Return(error as u64, 0),
+    }
+}
+
+fn perform(process: &Process, number: u64, [a, b, c, d]: [u64; 4]) -> Result<u64, Error> {
+    match number {
+        call::LOG => {
+            let mut buffer = [0; MAX_LOG];
+            let text = &mut buffer[..length(b, MAX_LOG)?];
+            process.space.read(a, text)?;
+            log::write(format_args!(
+                "[user ] {}: {}\n",
+                process.name,
+                Printable(text)
+            ));
+            Ok(0)
+        }
+        call::CHANNEL => {
+            let (first, second) = process.create_channel()?;
+            Ok(first as u64 | (second as u64) << 32)
+        }
+        call::SEND => {
+            let endpoint = process.endpoint(handle(a)?)?;
+            let mut message: Box<[u8]> = vec![0; length(c, MAX_MESSAGE)?].into();
+            process.space.read(b, &mut message)?;
+            endpoint.send(message)?;
+            Ok(0)
+        }
+        call::RECEIVE => {
+            let endpoint = process.endpoint(handle(a)?)?;
+            let capacity = length(c, MAX_MESSAGE)?;
+            // Before taking a message, which would otherwise be lost.
+            process.space.check_writable(b, capacity)?;
+            let message = endpoint.receive(capacity)?;
+            process.space.write(b, &message)?;
+            Ok(message.len() as u64)
+        }
+        call::CLOSE => process.close(handle(a)?).map(|()| 0),
+        call::START => {
+            let mut buffer = [0; MAX_NAME];
+            let name = &mut buffer[..length(c, MAX_NAME)?];
+            process.space.read(b, name)?;
+            let name = core::str::from_utf8(name).map_err(|_| Error::NotFound)?;
+            let started = process.start_program(handle(a)?, name, handle(d)?)?;
+            Ok(started as u64)
+        }
+        call::WAIT => Ok(process.wait_for(handle(a)?)?.encode()),
+        _ => Err(Error::UnknownCall),
+    }
+}

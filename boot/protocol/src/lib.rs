@@ -8,7 +8,7 @@
 
 /// "YNOTBOOT" in ASCII.
 pub const MAGIC: u64 = u64::from_be_bytes(*b"YNOTBOOT");
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// Virtual address at which physical address zero is mapped.
 pub const DIRECT_MAP_BASE: u64 = 0xFFFF_8000_0000_0000;
@@ -37,6 +37,9 @@ pub struct BootInfo {
     /// Physical address of the UTF-8 command line (not NUL terminated).
     pub cmdline_phys: u64,
     pub cmdline_len: u64,
+    /// Physical address of the program archive.
+    pub programs_phys: u64,
+    pub programs_len: u64,
     /// ACPI 2.0+ root pointer, or zero.
     pub rsdp_phys: u64,
     pub framebuffer: Framebuffer,
@@ -229,6 +232,8 @@ mod tests {
             regions_len: 0,
             cmdline_phys: 0,
             cmdline_len: 0,
+            programs_phys: 0,
+            programs_len: 0,
             rsdp_phys: 0,
             framebuffer: Framebuffer::NONE,
         }
@@ -237,9 +242,9 @@ mod tests {
     #[test]
     fn layout_is_fixed() {
         // A failure here means VERSION must be incremented.
-        assert_eq!(size_of::<BootInfo>(), 120);
+        assert_eq!(size_of::<BootInfo>(), 136);
         assert_eq!(size_of::<MemoryRegion>(), 24);
-        assert_eq!(core::mem::offset_of!(BootInfo, framebuffer), 88);
+        assert_eq!(core::mem::offset_of!(BootInfo, framebuffer), 104);
     }
 
     #[test]

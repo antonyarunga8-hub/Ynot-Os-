@@ -1,4 +1,4 @@
-//! A deliberately strict ELF64 reader for kernel images.
+//! A deliberately strict ELF64 reader for the kernel and for programs.
 //!
 //! It accepts only what the Ynot OS kernel build produces: a little-endian,
 //! statically linked x86-64 executable whose loadable segments are page aligned,
@@ -6,6 +6,8 @@
 //! treated as hostile; no input may cause a panic.
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
+
+use core::ops::Range;
 
 pub const MAX_SEGMENTS: usize = 8;
 const PAGE: u64 = 4096;
@@ -25,7 +27,7 @@ pub enum ElfError {
     MisalignedSegment,
     OutOfOrderSegments,
     WritableAndExecutable,
-    OutsideKernelSpace,
+    OutsideAllowedRange,
     BadEntryPoint,
 }
 
@@ -74,8 +76,8 @@ fn u64_at(data: &[u8], offset: usize) -> Result<u64, ElfError> {
 }
 
 impl Image {
-    /// Parses `data`, requiring every segment to lie at or above `min_vaddr`.
-    pub fn parse(data: &[u8], min_vaddr: u64) -> Result<Self, ElfError> {
+    /// Parses `data`, requiring every segment to lie inside `allowed`.
+    pub fn parse(data: &[u8], allowed: Range<u64>) -> Result<Self, ElfError> {
         if data.len() < HEADER_LEN {
             return Err(ElfError::Truncated);
         }
@@ -103,7 +105,7 @@ impl Image {
                 .checked_add(index * PROGRAM_HEADER_LEN)
                 .ok_or(ElfError::BadProgramHeaders)?;
             if u32_at(data, header)? == PT_LOAD
-                && let Some(segment) = Self::segment(data, header, min_vaddr)?
+                && let Some(segment) = Self::segment(data, header, &allowed)?
             {
                 image.push(segment)?;
             }
@@ -123,7 +125,11 @@ impl Image {
         }
     }
 
-    fn segment(data: &[u8], header: usize, min_vaddr: u64) -> Result<Option<Segment>, ElfError> {
+    fn segment(
+        data: &[u8],
+        header: usize,
+        allowed: &Range<u64>,
+    ) -> Result<Option<Segment>, ElfError> {
         let flags = u32_at(data, header.checked_add(4).ok_or(ElfError::Truncated)?)?;
         let file_offset = u64_at(data, header + 8)?;
         let vaddr = u64_at(data, header + 16)?;
@@ -142,9 +148,10 @@ impl Image {
         }
         // The last page of the address space is excluded so that page rounding
         // can never overflow.
+        let limit = allowed.end.min(u64::MAX - 2 * PAGE);
         let end = vaddr.checked_add(mem_size);
-        if vaddr < min_vaddr || end.is_none_or(|end| end > u64::MAX - 2 * PAGE) {
-            return Err(ElfError::OutsideKernelSpace);
+        if vaddr < allowed.start || end.is_none_or(|end| end > limit) {
+            return Err(ElfError::OutsideAllowedRange);
         }
         let (executable, writable) = (flags & 1 != 0, flags & 2 != 0);
         if executable && writable {
@@ -229,12 +236,12 @@ mod tests {
     }
 
     fn one(load: Load) -> Result<Image, ElfError> {
-        Image::parse(&build(BASE, &[load], 0x3000), BASE)
+        Image::parse(&build(BASE, &[load], 0x3000), BASE..u64::MAX)
     }
 
     #[test]
     fn accepts_a_well_formed_image() {
-        let image = Image::parse(&good(), BASE).unwrap();
+        let image = Image::parse(&good(), BASE..u64::MAX).unwrap();
         assert_eq!(image.segments().len(), 2);
         assert_eq!(image.span(), (BASE, 0x4000));
         assert!(image.segments()[0].executable && !image.segments()[0].writable);
@@ -257,11 +264,11 @@ mod tests {
             (Load(u64::MAX, BASE, 0x800, 0x800, R | X), BadSegmentBounds),
             (
                 Load(0x1000, 0x10_0000, 0x800, 0x800, R | X),
-                OutsideKernelSpace,
+                OutsideAllowedRange,
             ),
             (
                 Load(0x1000, BASE, 0x800, u64::MAX, R | X),
-                OutsideKernelSpace,
+                OutsideAllowedRange,
             ),
             (Load(0x1000, BASE, 0x800, 0x800, R), BadEntryPoint),
             (Load(0x1000, BASE, 0, 0, R | X), NoSegments),
@@ -282,7 +289,7 @@ mod tests {
             0x3000,
         );
         assert_eq!(
-            Image::parse(&data, BASE).unwrap_err(),
+            Image::parse(&data, BASE..u64::MAX).unwrap_err(),
             ElfError::OutOfOrderSegments
         );
     }
@@ -291,7 +298,10 @@ mod tests {
     fn every_truncation_is_an_error() {
         let data = good();
         for len in 0..0x2100 {
-            assert!(Image::parse(&data[..len], BASE).is_err(), "length {len}");
+            assert!(
+                Image::parse(&data[..len], BASE..u64::MAX).is_err(),
+                "length {len}"
+            );
         }
     }
 
@@ -312,7 +322,7 @@ mod tests {
                 let at = (next() % (HEADER_LEN + 2 * PROGRAM_HEADER_LEN) as u64) as usize;
                 data[at] = next() as u8;
             }
-            if let Ok(image) = Image::parse(&data, BASE) {
+            if let Ok(image) = Image::parse(&data, BASE..u64::MAX) {
                 let (start, len) = image.span();
                 assert!(start >= BASE && len.is_multiple_of(PAGE) && len > 0);
             }

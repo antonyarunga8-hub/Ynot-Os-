@@ -11,7 +11,7 @@ use ynot_kernel_core::frames::FRAME_SIZE;
 use ynot_kernel_core::heap::{Heap, HeapError, HeapStats};
 use ynot_x86_paging::Access;
 
-const BASE: u64 = 0xFFFF_D000_0000_0000;
+pub const BASE: u64 = 0xFFFF_D000_0000_0000;
 const LIMIT: usize = 64 << 20;
 /// Growing in larger steps keeps page-table work rare.
 const MIN_GROWTH: usize = 256 << 10;

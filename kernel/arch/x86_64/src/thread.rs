@@ -1,8 +1,9 @@
 //! Kernel threads: creation, switching and waiting.
 
+use crate::process::Process;
 use crate::stack::Stack;
 use crate::sync::{self, InterruptLock, InterruptsOff};
-use crate::{cpu, interrupts};
+use crate::{cpu, gdt, interrupts, paging};
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
@@ -11,7 +12,18 @@ use core::arch::naked_asm;
 use core::ptr;
 use ynot_kernel_core::scheduler::{Scheduler, ThreadId};
 
-type Entry = Box<dyn FnOnce() + Send>;
+/// What a new thread does first.
+enum Entry {
+    Kernel(Box<dyn FnOnce() + Send>),
+    User(UserStart),
+}
+
+/// Initial state of a program.
+pub struct UserStart {
+    pub entry: u64,
+    pub stack: u64,
+    pub argument: u64,
+}
 
 struct Thread {
     name: &'static str,
@@ -19,7 +31,9 @@ struct Thread {
     stack_pointer: u64,
     entry: Option<Entry>,
     /// `None` for the boot thread, which uses the stack in the kernel image.
-    _stack: Option<Stack>,
+    stack: Option<Stack>,
+    /// `None` for kernel threads, which use the kernel's own page tables.
+    process: Option<Arc<Process>>,
 }
 
 struct Threads {
@@ -67,7 +81,7 @@ unsafe extern "C" fn switch_stacks(save: *mut u64, restore: u64) {
 }
 
 impl Thread {
-    fn new(name: &'static str, entry: Entry) -> Result<Box<Self>, OutOfMemory> {
+    fn new(name: &'static str, entry: Option<Entry>) -> Result<Box<Self>, OutOfMemory> {
         let stack = Stack::new().ok_or(OutOfMemory)?;
         // What `switch_stacks` pops: six registers, then the return address.
         // One more word keeps the stack aligned as at an ordinary function
@@ -79,8 +93,9 @@ impl Thread {
         Ok(Box::new(Self {
             name,
             stack_pointer,
-            entry: Some(entry),
-            _stack: Some(stack),
+            entry,
+            stack: Some(stack),
+            process: None,
         }))
     }
 }
@@ -94,10 +109,47 @@ extern "C" fn thread_start() -> ! {
     });
     // SAFETY: threads exist only once handlers are in place.
     unsafe { cpu::enable_interrupts() };
-    if let Some(entry) = entry {
-        entry();
+    match entry {
+        Some(Entry::Kernel(work)) => work(),
+        // SAFETY: `launch` gave this thread a process, whose tables are loaded,
+        // and the switch set up the stack for coming back.
+        Some(Entry::User(start)) => unsafe { enter_user(start.entry, start.stack, start.argument) },
+        None => unreachable!("thread without an entry"),
     }
     exit()
+}
+
+/// Enters user mode for the first time. Every register is cleared except the
+/// argument, so that no kernel data leaks to the program.
+#[unsafe(naked)]
+unsafe extern "C" fn enter_user(entry: u64, stack: u64, argument: u64) -> ! {
+    naked_asm!(
+        "push {user_data}",
+        "push rsi",
+        "push {flags}",
+        "push {user_code}",
+        "push rdi",
+        "mov rdi, rdx",
+        "xor eax, eax",
+        "xor ebx, ebx",
+        "xor ecx, ecx",
+        "xor edx, edx",
+        "xor esi, esi",
+        "xor ebp, ebp",
+        "xor r8d, r8d",
+        "xor r9d, r9d",
+        "xor r10d, r10d",
+        "xor r11d, r11d",
+        "xor r12d, r12d",
+        "xor r13d, r13d",
+        "xor r14d, r14d",
+        "xor r15d, r15d",
+        "iretq",
+        user_data = const gdt::USER_DATA,
+        user_code = const gdt::USER_CODE,
+        // Interrupts on. Bit 1 is always set. No I/O privilege.
+        flags = const 0x202,
+    )
 }
 
 /// Lets the policy choose, and switches if it chose another thread.
@@ -109,7 +161,24 @@ fn switch() {
         if next == previous {
             return None;
         }
-        let restore = t.table[&next].stack_pointer;
+        let thread = &t.table[&next];
+        let restore = thread.stack_pointer;
+        // The kernel's half is the same in every address space, so changing it
+        // here affects nothing until user mode.
+        let process = thread.process.as_ref();
+        let root = process.map_or_else(paging::kernel_root, |p| p.space.root());
+        // SAFETY: these are the tables and the stack of the thread about to
+        // run, and interrupts are masked. An address space is released only
+        // after its last thread has been switched away from for good.
+        unsafe {
+            if root != cpu::read_cr3() {
+                cpu::write_cr3(root);
+            }
+            if let Some(stack) = &thread.stack {
+                gdt::set_kernel_stack(stack.top());
+            }
+        }
+        cpu::clear_data_segments();
         let previous = t.table.get_mut(&previous).expect("current thread exists");
         Some((ptr::from_mut(&mut previous.stack_pointer), restore))
     });
@@ -139,17 +208,18 @@ pub unsafe fn init() -> Result<(), OutOfMemory> {
         name: "boot",
         stack_pointer: 0,
         entry: None,
-        _stack: None,
+        stack: None,
+        process: None,
     });
     let idle = Thread::new(
         "idle",
-        Box::new(|| {
+        Some(Entry::Kernel(Box::new(|| {
             loop {
                 cpu::wait_for_interrupt();
             }
-        }),
+        }))),
     )?;
-    let reaper = Thread::new("reaper", Box::new(reap))?;
+    let reaper = Thread::new("reaper", Some(Entry::Kernel(Box::new(reap))))?;
     let reaper_id = policy.add();
     let table = BTreeMap::from([
         (policy.current(), boot),
@@ -180,30 +250,47 @@ fn reap() {
     }
 }
 
-struct Finished {
-    done: bool,
-    waiter: Option<ThreadId>,
+/// Lets one thread wait for a result that another produces once.
+pub struct Completion<T>(InterruptLock<(Option<T>, Option<ThreadId>)>);
+
+impl<T: Copy> Completion<T> {
+    pub fn new() -> Self {
+        Self(InterruptLock::new((None, None)))
+    }
+
+    pub fn finish(&self, result: T) {
+        let waiter = {
+            let mut state = self.0.lock();
+            state.0 = Some(result);
+            state.1.take()
+        };
+        if let Some(waiter) = waiter {
+            wake(waiter);
+        }
+    }
+
+    pub fn wait(&self) -> T {
+        loop {
+            {
+                let mut state = self.0.lock();
+                if let Some(result) = state.0 {
+                    return result;
+                }
+                state.1 = Some(current());
+            }
+            // If the result arrives right here, the wake stays pending and this
+            // returns at once.
+            block();
+        }
+    }
 }
 
 /// Waits for a thread to finish. Dropping it lets the thread run on alone.
-pub struct JoinHandle {
-    finished: Arc<InterruptLock<Finished>>,
-}
+pub struct JoinHandle(Arc<Completion<()>>);
 
 impl JoinHandle {
     pub fn join(self) {
-        loop {
-            {
-                let mut finished = self.finished.lock();
-                if finished.done {
-                    return;
-                }
-                finished.waiter = Some(current());
-            }
-            // If the thread finishes right here, its wake stays pending and
-            // this returns at once.
-            block();
-        }
+        self.0.wait();
     }
 }
 
@@ -212,25 +299,17 @@ pub fn spawn(
     name: &'static str,
     work: impl FnOnce() + Send + 'static,
 ) -> Result<JoinHandle, OutOfMemory> {
-    let finished = Arc::new(InterruptLock::new(Finished {
-        done: false,
-        waiter: None,
-    }));
+    let finished = Arc::new(Completion::new());
     let signal = finished.clone();
-    let thread = Thread::new(
-        name,
-        Box::new(move || {
-            work();
-            let waiter = {
-                let mut finished = signal.lock();
-                finished.done = true;
-                finished.waiter
-            };
-            if let Some(waiter) = waiter {
-                wake(waiter);
-            }
-        }),
-    )?;
+    let entry = Entry::Kernel(Box::new(move || {
+        work();
+        signal.finish(());
+    }));
+    add(Thread::new(name, Some(entry))?);
+    Ok(JoinHandle(finished))
+}
+
+fn add(thread: Box<Thread>) {
     with_threads(|t| {
         let id = t.policy.add();
         t.table.insert(id, thread);
@@ -238,10 +317,30 @@ pub fn spawn(
         let missing = t.table.len() - t.exited.len();
         t.exited.reserve(missing);
     });
-    Ok(JoinHandle { finished })
 }
 
-fn exit() -> ! {
+/// A process thread that has everything it needs but has not been started.
+pub struct Prepared(Box<Thread>);
+
+pub fn prepare(name: &'static str) -> Result<Prepared, OutOfMemory> {
+    Thread::new(name, None).map(Prepared)
+}
+
+impl Prepared {
+    pub fn launch(mut self, process: Process, start: UserStart) {
+        self.0.entry = Some(Entry::User(start));
+        self.0.process = Some(Arc::new(process));
+        add(self.0);
+    }
+}
+
+/// The process of the running thread. Must be dropped before [`exit`].
+pub fn current_process() -> Option<Arc<Process>> {
+    with_threads(|t| t.table.get(&t.policy.current())?.process.clone())
+}
+
+/// Ends the running thread. Nothing on its stack is dropped.
+pub fn exit() -> ! {
     assert_may_block();
     let _interrupts = InterruptsOff::new();
     with_threads(|t| {
@@ -314,7 +413,10 @@ pub fn current_name() -> Option<&'static str> {
     Some(threads.table.get(&threads.policy.current())?.name)
 }
 
-/// Number of threads, including the boot, idle and reaper threads.
+/// The boot, idle and reaper threads, which never end.
+pub const PERMANENT: usize = 3;
+
+/// Number of threads, including the permanent ones.
 pub fn count() -> usize {
     with_threads(|t| t.policy.len())
 }

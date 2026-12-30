@@ -3,8 +3,9 @@
 //! Lock order: heap, then address space, then frames.
 
 use crate::sync::KernelLock;
-use crate::{cpu, memory};
-use ynot_boot_protocol::BootInfo;
+use crate::{cpu, heap, memory, stack};
+use core::sync::atomic::{AtomicU64, Ordering};
+use ynot_boot_protocol::{BootInfo, DIRECT_MAP_BASE};
 use ynot_kernel_core::frames::{FRAME_SIZE, Frame};
 use ynot_x86_paging::{Access, ENTRIES, MapError, Mapper, TableMemory};
 
@@ -13,15 +14,30 @@ const DEVICE_BASE: u64 = 0xFFFF_C000_0000_0000;
 /// Used only by tests.
 pub const SCRATCH: u64 = 0xFFFF_E000_0000_0000;
 
-/// Page tables reached through the direct map.
-struct DirectMap {
-    base: u64,
+/// Everything the kernel maps after [`init`] lies in one of these, or in its
+/// own image. Every program's top-level table refers to the same tables below,
+/// so a mapping added here is present in all of them.
+const REGIONS: [u64; 4] = [DEVICE_BASE, heap::BASE, SCRATCH, stack::BASE];
+
+/// Address of the kernel's top-level table, for code that cannot take locks.
+static KERNEL_ROOT: AtomicU64 = AtomicU64::new(0);
+
+pub fn kernel_root() -> u64 {
+    KERNEL_ROOT.load(Ordering::Relaxed)
 }
+
+/// Where the direct map puts a physical address.
+pub fn direct(physical: u64) -> *mut u8 {
+    (DIRECT_MAP_BASE + physical) as *mut u8
+}
+
+/// Page tables reached through the direct map.
+pub struct DirectMap;
 
 impl DirectMap {
     fn entry(&self, table: u64, index: usize) -> *mut u64 {
         assert!(index < ENTRIES);
-        (self.base + table + index as u64 * 8) as *mut u64
+        direct(table + index as u64 * 8).cast()
     }
 }
 
@@ -30,7 +46,7 @@ impl TableMemory for DirectMap {
         let frame = memory::allocate_frame()?.address();
         // SAFETY: the allocator just gave us this frame, and the direct map
         // covers all allocatable memory.
-        unsafe { ((self.base + frame) as *mut u64).write_bytes(0, ENTRIES) };
+        unsafe { direct(frame).write_bytes(0, FRAME_SIZE as usize) };
         Some(frame)
     }
 
@@ -73,15 +89,15 @@ fn with_space<T>(
 /// `info` must come from the loader, the frame allocator must be running, and
 /// this must be called once.
 pub unsafe fn init(info: &BootInfo) -> Result<(), MapError> {
-    let mut mapper = Mapper::new(
-        cpu::read_cr3() & !0xFFF,
-        DirectMap {
-            base: info.direct_map_base,
-        },
-    );
+    assert_eq!(info.direct_map_base, DIRECT_MAP_BASE);
+    let mut mapper = Mapper::new(cpu::read_cr3() & !0xFFF, DirectMap);
     mapper.relocate()?;
+    for region in REGIONS {
+        mapper.prepare(region)?;
+    }
     // SAFETY: the copy maps exactly what the original did.
     unsafe { cpu::write_cr3(mapper.root()) };
+    KERNEL_ROOT.store(mapper.root(), Ordering::Relaxed);
     *SPACE.lock() = Some(AddressSpace {
         mapper,
         direct_map: info.direct_map_base..info.direct_map_base + info.direct_map_size,
@@ -100,7 +116,10 @@ pub unsafe fn init(info: &BootInfo) -> Result<(), MapError> {
 /// Nothing else may own `phys`, and nothing may depend on `virt` being unmapped.
 pub unsafe fn map(virt: u64, phys: u64, access: Access) -> Result<(), MapError> {
     // The processor never caches the absence of a mapping, so no flush.
-    with_space(|space| space.mapper.map(virt, phys, access))
+    with_space(|space| {
+        assert!(space.mapper.is_prepared(virt), "{virt:#x} is not shared");
+        space.mapper.map(virt, phys, access)
+    })
 }
 
 /// Returns the physical address that was mapped.
@@ -123,6 +142,13 @@ pub unsafe fn protect(virt: u64, access: Access) -> Result<(), MapError> {
         cpu::flush_page(virt);
         Ok(())
     })
+}
+
+/// Tables for a new program: the kernel's upper half and an empty lower half.
+/// The caller owns the top-level table and everything in the lower half.
+pub fn new_user_mapper() -> Result<Mapper<DirectMap>, MapError> {
+    let root = with_space(|space| space.mapper.new_user_root())?;
+    Ok(Mapper::new(root, DirectMap))
 }
 
 pub fn translate(virt: u64) -> Option<(u64, Access)> {

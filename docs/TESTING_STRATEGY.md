@@ -4,15 +4,25 @@ Tests run the actual operating system. Compiling is not evidence that something 
 
 | Level | What it covers | Where |
 |---|---|---|
-| Unit | Portable logic, on the host | `boot/protocol`, `boot/elf`, `kernel/core`, `kernel/arch/x86_64/paging` |
-| Randomised | Corrupted kernel headers; the frame allocator, page tables, heap and scheduling policy under random use | Same crates |
+| Unit | Portable logic, on the host | `abi`, `boot/protocol`, `boot/elf`, `kernel/core`, `kernel/arch/x86_64/paging` |
+| Randomised | Corrupted kernel headers and program archives; the frame allocator, page tables, heap and scheduling policy under random use | Same crates |
 | Boot | The release kernel, repeated, with minimal and full CPU features, both APIC modes, and RAM above 4 GiB | `tools/ynot.py boot-test` |
 | Fault injection | Twenty deliberate faults, each of which must be stopped and reported | Same |
-| Stress | Every free frame is taken and overwritten, then the kernel must still work. This would expose memory reclaimed while still in use. Separately, 400 short-lived threads allocate, sleep and compute | Same |
+| Stress | Every free frame is taken and overwritten, then the kernel must still work. This would expose memory reclaimed while still in use. Separately, 400 short-lived threads allocate, sleep and compute, and `init` runs 20 times without losing a page | Same |
+| Isolation | A hostile program makes 28 attacks on the release kernel while another never gives up the processor. See [security](SECURITY_ARCHITECTURE.md#isolation-of-programs) | Same |
+| Bad programs | Damaged archives, and an `init` that is missing, invalid, misplaced or failing | Same |
 | Loader rejection | Truncated and invalid kernels | Same |
 | Reproducibility | Two builds in different directories give identical images | `tools/ynot.py repro` |
 
 A boot test passes only if QEMU exits with the status the kernel chose **and** every expected message appears in the log. A hang, a reset or a missing message is a failure.
+
+Isolation tests are checked too. When they were written, protections were removed in turn to confirm that a test noticed:
+
+- the separation of kernel pages from program pages
+- the range check and the write check on program pointers
+- clearing the alignment flag on entry
+- switching the address space, and the kernel stack, between threads
+- the ban on floating-point and vector instructions. Vector instructions are blocked by two settings, and the test notices only when both are gone.
 
 ## Not covered yet
 

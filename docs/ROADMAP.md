@@ -7,7 +7,7 @@ A milestone is complete only when it meets the [definition of done](../CONTRIBUT
 | M0 Foundation | Reproducible development environment | CI passes on GitHub. **Open:** branch protection is not set |
 | M1 Boot | Kernel boots in QEMU and produces diagnostics | Merged, working in QEMU. **Open:** tag |
 | M2 Kernel foundations | Memory and exception tests pass reliably | Merged, working in QEMU. **Open:** tag |
-| M3 Processes | Isolated tasks run and communicate | Started: kernel threads and scheduler. No isolation or IPC yet |
+| M3 Processes | Isolated tasks run and communicate | Working in QEMU: threads, isolated programs, system calls and channels. **Open:** review, merge and tag |
 | M4 System services | Services run on virtual hardware | Not started |
 | M5 Graphics and desktop | Interactive desktop | Not started |
 | M6 Application ecosystem | Independently built applications install and run | Not started |
@@ -15,12 +15,13 @@ A milestone is complete only when it meets the [definition of done](../CONTRIBUT
 | M8 Security and ecosystem | Security review and end-to-end tests | Not started |
 | M9 Public release | Reproducible release with verified claims | Not started |
 
-## Next: the rest of M3
+## Next: M4
 
-1. User mode: processes with separate address spaces, and a checked system-call boundary.
-2. A minimal program format and loader, with a test program built as part of the image.
-3. Basic message-passing IPC between processes.
-4. Ending a process that faults, without stopping the kernel.
+1. Read the ACPI tables and enumerate PCI devices.
+2. Decide where drivers run, which needs shared memory and interrupt delivery to programs if they run outside the kernel.
+3. Keyboard input and a virtual disk, on QEMU's devices first.
+4. A read-only filesystem, so that programs no longer come from the boot archive.
+5. Stopping a process from outside, and passing handles in messages. Services need both.
 
 Before the first test on physical hardware, the direct map must stop covering device and reserved memory. See the limitations in the [kernel design](KERNEL_DESIGN.md#known-limitations).
 

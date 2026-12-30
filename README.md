@@ -2,9 +2,9 @@
 
 An independent operating system with its own boot loader and its own kernel. It is not a Linux distribution, an Android fork or a desktop theme.
 
-**Status: early prototype.** The kernel boots in the QEMU emulator, handles exceptions and timer interrupts, manages its own memory and runs preemptive kernel threads. It has no isolated processes, drivers, filesystem, network or user interface yet, and it has never been run on physical hardware.
+**Status: early prototype.** The kernel boots in the QEMU emulator, handles exceptions and timer interrupts, manages its own memory, and runs isolated programs that exchange messages. Its only drivers are for a serial port, a timer and a basic screen. It has no filesystem, network or user interface yet, and it has never been run on physical hardware.
 
-![Boot log of the Ynot OS kernel, captured from QEMU](docs/SNAPSHOTS/M03_THREADS/screen.png)
+![Boot log of the Ynot OS kernel, captured from QEMU](docs/SNAPSHOTS/M03_PROCESSES/screen.png)
 
 ## Try it
 
@@ -23,10 +23,12 @@ python tools/ynot.py ci         # everything CI checks
 |---|---|
 | `boot/uefi` | UEFI boot loader |
 | `boot/protocol` | Versioned loader-to-kernel contract |
-| `boot/elf` | Strict kernel image parser |
+| `boot/elf` | Strict parser for the kernel and for programs |
+| `abi` | System call contract between programs and the kernel |
 | `kernel/core` | Portable kernel logic, tested on the host |
 | `kernel/arch/x86_64` | x86-64 kernel: entry, exceptions, memory, timer, devices |
 | `kernel/arch/x86_64/paging` | Page-table logic, tested on the host |
+| `user/runtime`, `user/programs` | Runtime library for programs, and the programs themselves |
 | `tools` | Build, image, emulator and test tooling (Python standard library only) |
 | `docs` | Architecture, decisions and evidence |
 

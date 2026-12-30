@@ -4,7 +4,7 @@
 
 | Range | Use | Permissions |
 |---|---|---|
-| `0x0000_0000_0000_0000` and up | Nothing. Reserved for user processes | Unmapped |
+| Lower half | The running program: code and data from `0x40_0000`, a 64 KiB stack ending at `0x7FFF_FFF0_0000` | Per segment, never both writable and executable |
 | `0xFFFF_8000_0000_0000` + physical address | Direct map of physical memory, without the kernel image | Read, write, no execute |
 | `0xFFFF_C000_0000_0000` and up | Device registers, uncached, with unmapped gaps | Read, write, no execute |
 | `0xFFFF_D000_0000_0000`, 64 MiB at most | Kernel heap | Read, write, no execute |
@@ -25,7 +25,7 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 
 - All 256 vectors have handlers. An interrupt nobody expects is reported and stops the kernel.
 - Double fault, non-maskable interrupt and machine check each have their own stack, so they are reported even when the current stack is unusable.
-- **Invariant:** only breakpoints and expected interrupts return. Everything else reports the registers and halts.
+- **Invariant:** only breakpoints and expected interrupts return. Everything else reports the registers and halts, unless a program caused it.
 
 ### Logging (`log.rs`)
 
@@ -65,8 +65,31 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - **Invariant:** a ready thread is in the queue exactly once. The timer handler never allocates, because the queue always has room for every thread.
 - **Invariant:** a wake is never lost. Waking a thread that is still awake makes its next block return at once, so callers wait in a loop.
 - Exited threads are released by a reaper thread, because a thread cannot free the stack it is standing on.
-- The kernel uses no floating-point or vector registers, so a switch does not save any. User mode will need that.
+- The kernel uses no floating-point or vector registers, so a switch does not save any. Programs cannot use them either: the instructions are switched off, and a program that tries is stopped.
 - A panic in any kernel thread stops the system. Kernel threads are not isolated from each other.
+
+### Processes (`process.rs`, `user_space.rs`)
+
+- A process is one program with one thread, its own page tables and its own handles.
+- **Invariant:** the lower half of the address space belongs to programs and the upper half to the kernel. The mapper derives the user permission from the address, so no caller can expose a kernel page by mistake.
+- Every address space shares the kernel's upper half. All its top-level entries exist before the first program does, so a later kernel mapping appears everywhere. The kernel refuses to map anything outside them.
+- **Invariant:** the kernel never follows a program's pointer. It checks the range, looks each page up in the program's tables, and copies through the direct map.
+- An exception in a program ends that program. Its handles close at once, which its peers notice, and the reaper releases its memory.
+- Limits: 32 processes, 128 handles each, 16 MiB of program image.
+
+### System calls (`syscall.rs`, `abi`)
+
+- Programs use `int 0x80`. Entry goes through the same path as exceptions, on the thread's own kernel stack, with interrupts on during the call.
+- There are eight calls: exit, log, channel, send, receive, close, start and wait. The `abi` crate documents them. They are not stable.
+- **Invariant:** a program can act only on objects it holds a handle to. Starting programs needs a launcher handle, which only `init` receives. Writing to the log is the one exception, for debugging.
+- Log text from programs is limited to printable ASCII and labelled with the program's name, so it cannot imitate the kernel.
+
+### Channels (`channel.rs`)
+
+- A channel has two ends. Each carries messages of up to 1 KiB, copied by the kernel, in order.
+- Four messages can wait in each direction. After that, senders wait.
+- When one end closes, the other can still read what was already sent, and then gets an error.
+- A handle can be given to a program when it starts, but not yet sent in a message.
 
 ### Locks (`sync.rs`)
 
@@ -76,13 +99,16 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 | `InterruptLock` | No preemption, no interrupts | Data shared with interrupt handlers. Hold briefly |
 
 - **Invariant:** no thread blocks while holding a lock. Trying to is a panic.
-- Take locks in this order: scheduler, stacks, heap, address space, frames.
+- Take locks in this order: process handles, channel, scheduler, stacks, heap, address space, frames.
 
 ## Known limitations
 
 - One processor. The locks rely on that for never being contended, and need review before a second one is started.
 - Every thread has the same priority, and waking sleepers takes time proportional to the number of threads.
-- Empty page tables are not freed, and the heap never shrinks.
+- A process cannot be stopped from outside. One that never ends keeps its memory, and `init` ending does not end the others.
+- Processes have one thread, cannot ask for more memory and cannot share any.
+- If the kernel heap runs out during a system call, the kernel panics. The limits above keep programs from causing that, but the calls should fail instead.
+- Empty kernel page tables are not freed, and the heap never shrinks.
 - The timer needs the legacy PC timer for calibration. Some recent machines may not have a working one.
 - The direct map covers device memory and reserved ranges with ordinary cache attributes and relies on firmware's MTRR settings. That is fine in QEMU but must be revisited before testing on real hardware.
 - ACPI tables are kept but not read, so their memory is not reclaimed.

@@ -2,13 +2,14 @@
 //! diagnostics really work. Compiled only with the `fault-injection` feature.
 
 use crate::sync::KernelLock;
-use crate::{cpu, error, heap, interrupts, memory, paging, thread};
+use crate::{cpu, error, heap, interrupts, memory, paging, process, thread, thread_tests};
 use alloc::alloc::{alloc, dealloc};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::alloc::Layout;
 use core::arch::asm;
 use core::hint::black_box;
+use ynot_abi::ExitStatus;
 use ynot_boot_protocol::BootInfo;
 use ynot_kernel_core::frames::{FRAME_SIZE, Frame};
 use ynot_x86_paging::Access;
@@ -120,12 +121,34 @@ fn scratch_page() -> *mut u8 {
     paging::SCRATCH as *mut u8
 }
 
+/// Runs the first program again and again, and checks that no memory is lost.
+pub fn repeat_init() -> Result<usize, &'static str> {
+    const RUNS: usize = 20;
+    let run = || match process::run_init() {
+        Ok(ExitStatus::Exited(0)) => thread_tests::settle(),
+        _ => Err("a run failed"),
+    };
+    // The first run may grow the heap and the page tables for stacks.
+    run()?;
+    let before = memory::stats();
+    for _ in 0..RUNS {
+        run()?;
+    }
+    heap::verify().map_err(|_| "the heap was damaged")?;
+    if memory::stats() == before {
+        Ok(RUNS)
+    } else {
+        Err("memory leaked")
+    }
+}
+
 /// Takes and overwrites every free frame, checks that the kernel still works,
 /// then returns them. Fails, probably with a crash, if the allocator owns
 /// memory that something is still using.
 pub fn exhaust_memory(info: &BootInfo) -> Result<usize, &'static str> {
     let words = (FRAME_SIZE / 8) as usize;
     let at = |address: u64| (info.direct_map_base + address) as *mut u64;
+    thread_tests::settle()?;
     let before = memory::stats();
 
     // The first word of each frame links to the frame taken before it.

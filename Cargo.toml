@@ -1,16 +1,19 @@
 [workspace]
 resolver = "3"
 members = [
+    "abi",
     "boot/protocol",
     "boot/elf",
     "boot/uefi",
     "kernel/core",
     "kernel/arch/x86_64",
     "kernel/arch/x86_64/paging",
+    "user/programs",
+    "user/runtime",
 ]
-# The portable crates build and test on the host. The loader and the kernel
-# need their own targets, so use `python tools/ynot.py build` for those.
-default-members = ["boot/protocol", "boot/elf", "kernel/core", "kernel/arch/x86_64/paging"]
+# The portable crates build and test on the host. The loader, the kernel and
+# programs need their own targets, so use `python tools/ynot.py build` for those.
+default-members = ["abi", "boot/protocol", "boot/elf", "kernel/core", "kernel/arch/x86_64/paging"]
 
 [workspace.package]
 version = "0.1.0"
@@ -19,10 +22,12 @@ rust-version = "1.101"
 publish = false
 
 [workspace.dependencies]
+ynot-abi = { path = "abi" }
 ynot-boot-protocol = { path = "boot/protocol" }
 ynot-elf = { path = "boot/elf" }
 ynot-x86-paging = { path = "kernel/arch/x86_64/paging" }
 ynot-kernel-core = { path = "kernel/core" }
+ynot-user = { path = "user/runtime" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
