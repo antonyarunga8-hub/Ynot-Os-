@@ -45,7 +45,7 @@ There are no third-party code dependencies. Directories are added when they have
 - [Security architecture and threat model](docs/SECURITY_ARCHITECTURE.md)
 - [Hardware compatibility](docs/HARDWARE_COMPATIBILITY.md)
 - [Testing strategy](docs/TESTING_STRATEGY.md)
-- [Decision records](docs/DECISIONS/)
+- [Decision records](docs/DECISIONS/) and [milestone reviews](docs/REVIEWS/)
 - [Contributing](CONTRIBUTING.md) and [reporting a vulnerability](SECURITY.md)
 
 All rights are reserved for now; see [LICENSE](LICENSE).

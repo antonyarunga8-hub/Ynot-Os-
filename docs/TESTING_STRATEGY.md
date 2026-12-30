@@ -12,10 +12,10 @@ Tests run the actual operating system. Compiling is not evidence that something 
 | Isolation | A hostile program makes 28 attacks on the release kernel while another never gives up the processor. See [security](SECURITY_ARCHITECTURE.md#isolation-of-programs) | Same |
 | Bad programs | Damaged archives, and an `init` that is missing, invalid, misplaced or failing | Same |
 | Devices | A program reads every sector of a disk with known contents, tries bad requests, then checks a line typed on the keyboard. Runs with both interrupt modes | Same |
-| File service | Listing and reading files of awkward sizes, paths that try to escape, bad requests, a client that never reads its answers, more clients than fit, four programs reading at once, and a damaged sector. Separately, a missing disk, a blank disk and a damaged volume | Same |
+| File service | Listing and reading files of awkward sizes, paths that try to escape, bad requests, a client that never reads its answers, more clients than fit, four programs reading at once, and a damaged sector. Separately, a missing disk, a blank disk, a damaged volume, a disk that reports errors, and one that stops answering at boot or while the console is in use | Same |
 | Program files | Programs loaded from a volume, and files that are damaged, invalid, too large, hostile or greedy for memory | Same |
 | Stopping programs | In every state that a program can be in, more of them than can exist at once, and 20 times over without losing a page | Same |
-| Console | A whole session at an emulated keyboard: every command, mistakes, Ctrl+C on a waiting and on a busy program, and programs that crash, flood the screen or try to erase it. What the screen shows is read from its pixels. Also without a keyboard, without a screen, and with a kernel crash | Same |
+| Console | A whole session at an emulated keyboard: every command, mistakes, Ctrl+C on a waiting and on a busy program, and programs that crash, flood the screen or try to erase it. What the screen shows is read from its pixels. Also on a small screen, without a keyboard, without a screen, and with a kernel crash | Same |
 | Loader rejection | Truncated and invalid kernels | Same |
 | Reproducibility | Two builds in different directories give identical images | `tools/ynot.py repro` |
 

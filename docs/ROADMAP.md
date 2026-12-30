@@ -8,7 +8,7 @@ A milestone is complete only when it meets the [definition of done](../CONTRIBUT
 | M1 Boot | Kernel boots in QEMU and produces diagnostics | Merged, working in QEMU. **Open:** tag |
 | M2 Kernel foundations | Memory and exception tests pass reliably | Merged, working in QEMU. **Open:** tag |
 | M3 Processes | Isolated tasks run and communicate | Merged, working in QEMU: threads, isolated programs, system calls and channels. **Open:** tag |
-| M4 System services | Services run on virtual hardware | Started: keyboard and read-only disk drivers, a read-only file service, programs loaded from it, and a text console |
+| M4 System services | Services run on virtual hardware | Started: keyboard and read-only disk drivers, a read-only file service, programs loaded from it, and a text console. **Open:** networking. See the [review](REVIEWS/M04.md) |
 | M5 Graphics and desktop | Interactive desktop | Not started |
 | M6 Application ecosystem | Independently built applications install and run | Not started |
 | M7 Universal architecture | ARM64 build and adaptive interface | Not started |
@@ -17,9 +17,9 @@ A milestone is complete only when it meets the [definition of done](../CONTRIBUT
 
 ## Next: the rest of M4
 
-A review of M4 against its exit gate.
+A networking foundation: a virtio network driver with a common driver interface, and an isolated network service. The [review of M4](REVIEWS/M04.md) says why.
 
-Writable storage needs its own [decision](DECISIONS/0011-read-only-volumes.md#consequences), and comes after these.
+Writable storage needs its own [decision](DECISIONS/0011-read-only-volumes.md#consequences), and is recommended before M6.
 
 Before the first test on physical hardware, the direct map must stop covering device and reserved memory. See the limitations in the [kernel design](KERNEL_DESIGN.md#known-limitations).
 

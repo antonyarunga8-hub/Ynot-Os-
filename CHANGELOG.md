@@ -30,6 +30,7 @@
 - Stopping a program from outside, whatever it is doing.
 - A text console: list and show files, run programs, and stop them with Ctrl+C.
 - A sample program, `primes`.
+- A [review of M4](docs/REVIEWS/M04.md), which found that networking is still missing.
 - Architecture documentation and decision records 0001 to 0014.
 
 ### Security

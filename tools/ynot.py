@@ -218,7 +218,8 @@ def boot(image: bytes, cpu: str, memory: str, machine: str = "q35", until: str |
     "serial:", on the serial port after the last such text. What the screen
     showed is added to the output.
 
-    STOP ends the test, and NMI makes the kernel report a fatal exception.
+    STOP ends the test, NMI makes the kernel report a fatal exception, and
+    FREEZE limits the disk to one byte a second.
     `capture` is where to save a picture of the screen at STOP.
 
     With `until`, stops as soon as that text appears; the status is then None.
@@ -263,6 +264,11 @@ def boot(image: bytes, cpu: str, memory: str, machine: str = "q35", until: str |
                             break
                         if action == NMI:
                             monitor.execute("inject-nmi")
+                        elif action == FREEZE:
+                            limits = dict.fromkeys(
+                                ("bps_rd", "bps_wr", "iops", "iops_rd", "iops_wr"), 0)
+                            monitor.execute("block_set_io_throttle", device="extra", bps=1,
+                                            **limits)
                         else:
                             press_keys(monitor, action)
                         continue
@@ -284,7 +290,7 @@ def free_port() -> int:
         return probe.getsockname()[1]
 
 
-STOP, NMI = "<stop>", "<nmi>"
+STOP, NMI, FREEZE = "<stop>", "<nmi>", "<freeze>"
 UNFINISHED = "--- never seen"
 KEY_NAMES = {" ": "spc", "\n": "ret", "\b": "backspace", "/": "slash", ".": "dot",
              "-": "minus", "!": "shift-1", "\x03": "ctrl-c"}
@@ -310,18 +316,18 @@ def read_screen(monitor: "Monitor", picture: Path) -> str:
     monitor.execute("screendump", filename=str(picture))
     kind, size, _, pixels = picture.read_bytes().split(b"\n", 3)
     width, height = map(int, size.split())
-    if kind != b"P6" or width < 1000:
-        return ""
+    assert kind == b"P6", "not a picture"
+    scale = 2 if width >= 1000 else 1
     font = {}
     source = (ROOT / "kernel/core/src/font.rs").read_text(encoding="utf-8")
     for code, row in enumerate(re.findall(r"^    \[((?:0x[0-9A-F]{2}(?:, )?){7})\]", source, re.M)):
         font[tuple(int(bits, 16) for bits in row.split(", "))] = chr(0x20 + code)
     lines = []
-    for top in range(8, height - 8 - 19, 20):
+    for top in range(8, height - 8 - 10 * scale + 1, 10 * scale):
         line = ""
-        for left in range(8, width - 8 - 11, 12):
-            glyph = tuple(sum((pixels[3 * ((top + 2 * y) * width + left + 2 * x)] > 128) << (4 - x)
-                              for x in range(5)) for y in range(7))
+        for left in range(8, width - 8 - 6 * scale + 1, 6 * scale):
+            pixel = lambda x, y: pixels[3 * ((top + scale * y) * width + left + scale * x)]
+            glyph = tuple(sum((pixel(x, y) > 128) << (4 - x) for x in range(5)) for y in range(7))
             line += font.get(glyph, "\N{REPLACEMENT CHARACTER}")
         lines.append(line.rstrip())
     return "\n".join(lines).rstrip()
@@ -533,6 +539,22 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
                   "-device", "virtio-net-pci,bus=bridge1",
                   "-drive", "if=none,id=extra,format=raw,file.driver=null-co,file.size=1M",
                   "-device", "virtio-blk-pci,drive=extra,disable-legacy=on,bus=pcie.0"))
+    case("boot with a disk that fails", kernel, "exit=qemu", EXIT_SUCCESS,
+         BOOTED + ["disk: virtio, 1024 KiB", "[user ] init: no system volume: Unreadable"],
+         disk=None,
+         devices=("-drive", "if=none,id=extra,format=raw,file.driver=blkdebug,"
+                  "file.image.driver=null-co,file.image.size=1M,"
+                  "file.inject-error.0.event=read_aio",
+                  "-device", "virtio-blk-pci,drive=extra"))
+    # Frozen only once the kernel runs, because firmware reads the disk too.
+    case("boot with a disk that stops answering", kernel, "exit=qemu", EXIT_SUCCESS,
+         BOOTED + ["disk: stopped", "disk: stopped: it did not finish a request",
+                   "[user ] init: no system volume: Unreadable"],
+         steps=(("serial:exception handling self-test passed", FREEZE),))
+    case("using the console while the disk stops answering", kernel, "exit=qemu", EXIT_SUCCESS,
+         HEALTHY + ["disk: stopped", "disk: stopped: it did not finish a request"],
+         steps=(("serial:console: ready", FREEZE), ("> _", "show about/version.txt\n"),
+                ("the disk cannot be read\n> _", "exit\n")))
     case("boot with a damaged volume", kernel, "exit=qemu", EXIT_SUCCESS,
          BOOTED + ["[user ] init: no system volume: Damaged"],
          disk=volume[:20] + b"\xff" + volume[21:])
@@ -579,6 +601,11 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
     case("console without a keyboard", kernel, "exit=qemu", EXIT_SUCCESS,
          ["keyboard: not available", "there is no screen or no keyboard",
           "the console ended: Exited(2)", "init finished", READY], machine="q35,i8042=off", steps=())
+    case("console on a small screen", kernel, "exit=qemu", EXIT_SUCCESS,
+         ["framebuffer 800x600", "init finished", READY],
+         devices=("-vga", "none", "-device", "VGA,xres=800,yres=600"),
+         steps=(("serial:console: ready", "show welcome.txt\n"),
+                ("Welcome to Ynot OS. A program outside the kernel", "exit\n")))
     case("console without a screen", kernel, "exit=qemu", EXIT_SUCCESS,
          ["no framebuffer", "there is no screen or no keyboard", "init finished", READY],
          devices=("-vga", "none"), steps=())

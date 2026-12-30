@@ -3,6 +3,9 @@
 use crate::log;
 use crate::process::Endpoint;
 
+/// Shorter than a row on any screen that is worth using.
+const MAX_PART: usize = 64;
+
 /// Draws what arrives until the other end closes. Without a screen, it closes
 /// the channel at once.
 pub fn serve(client: Endpoint) {
@@ -15,9 +18,10 @@ pub fn serve(client: Endpoint) {
             log::lend_screen();
             taken = true;
         }
-        // Drawing holds a lock, so it is done in parts that are not too long.
+        // No other thread can run during a part, and scrolling is slow. A part
+        // scrolls at most twice: where it wraps, and where it ends.
         for line in text.split_inclusive(|b| *b == b'\n') {
-            log::draw(line);
+            line.chunks(MAX_PART).for_each(log::draw);
         }
     }
     if taken {
