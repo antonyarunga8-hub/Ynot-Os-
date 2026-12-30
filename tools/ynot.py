@@ -443,7 +443,8 @@ ISOLATED = [
     READY,
 ]
 # A person at the keyboard. Each text must be on the screen before the next line
-# is typed, so none can be on it earlier.
+# is typed, so none can be on it earlier. It must also stay there until someone
+# looks, however long that takes.
 CONSOLE_SESSION = (
     ("serial:console: ready", "help\n"),
     ("exit               end the console\nCtrl+C             stop the program", "list\n"),
@@ -466,7 +467,8 @@ CONSOLE_SESSION = (
     ("\nhi there\nhi there\n_", "half"),
     ("\nhalf_", "\x03"),
     ("\nhalf^C\necho was stopped\n> _", "run primes\n"),
-    ("\n1000 primes up to 7919\n", "\x03"),
+    # Any of its lines, because the first ones soon scroll away.
+    (re.compile(r"\n\d+000 primes up to \d+\n"), "\x03"),
     ("\nprimes was stopped\n> _", "run welcome\n"),
     ("> run welcome\nthere is nothing with that name", "clear\n"),
     # Hostile programs: a crash, a flood, and text that would erase the screen.
