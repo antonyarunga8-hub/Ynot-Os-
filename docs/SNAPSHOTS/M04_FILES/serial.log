@@ -1,0 +1,48 @@
+ynot-loader 0.1.0
+ynot-loader: kernel 216392 bytes, entry 0xffffffff80000000
+[info ] boot: Ynot OS kernel 0.1.0 (x86-64)
+[info ] boot: command line: ''
+[info ] cpu: AuthenticAMD "QEMU TCG CPU version 2.5+" family 6 model 6 stepping 3 (virtual machine)
+[info ] cpu: breakpoint at 0xffffffff80006871, resuming
+[info ] cpu: exception handling self-test passed
+[info ] cpu: protections: write-protect on, smep on, smap on, umip on
+[info ] memory: lower half unmapped
+[info ] memory:   254932 KiB usable in 10 region(s)
+[info ] memory:      856 KiB loader+kernel in 2 region(s)
+[info ] memory:       72 KiB acpi-reclaimable in 1 region(s)
+[info ] memory:     2036 KiB acpi-nvs in 5 region(s)
+[info ] memory:     3352 KiB firmware-runtime in 4 region(s)
+[info ] memory: kernel image 304 KiB at physical 0xdcaa000
+[info ] memory: frame allocator manages 63569 frames of 4 KiB
+[info ] memory: highest usable address 0xfef4000
+[info ] memory: frame self-test passed (257 frames)
+[info ] memory: page tables relocated, kernel image removed from the direct map
+[info ] memory: page-table self-test passed
+[info ] memory: heap self-test passed (1040 KiB mapped)
+[info ] memory: reclaimed 552 KiB from the loader
+[info ] timer: x2APIC timer at 100 Hz (625343 counts per tick)
+[info ] timer: interrupt self-test passed (11 ticks)
+[info ] thread: scheduler self-test passed
+[info ] acpi: 6 tables, 0 rejected
+[info ] acpi: 1 processor(s), of which 1 is used; 1 I/O APIC(s), 5 rerouted interrupts
+[info ] pci: 6 device functions
+[info ] pci: 00:00.0 8086:29c0 host bridge
+[info ] pci: 00:01.0 1234:1111 display
+[info ] pci: 00:02.0 1af4:1001 storage
+[info ] pci: 00:1f.0 8086:2918 ISA bridge
+[info ] pci: 00:1f.2 8086:2922 SATA storage
+[info ] pci: 00:1f.3 8086:2930 SMBus controller
+[info ] keyboard: ready
+[info ] disk: virtio, 2 KiB, read-only
+[info ] video: framebuffer 1280x800 at 0x80000000
+[info ] process: program 'echo', 20648 bytes
+[info ] process: program 'files', 26192 bytes
+[info ] process: program 'init', 26144 bytes
+[user ] init: echo service answered 3 messages
+[user ] init: volume: about/, 1 entries
+[user ] init: volume: welcome.txt, 83 bytes
+[user ] init: Welcome to Ynot OS. A program outside the kernel read this from the system volume.
+[info ] process: init finished
+[info ] memory: 63405 of 63707 frames free
+[info ] boot: boot sequence complete
+[info ] boot: every program has ended: processor idle
