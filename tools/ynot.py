@@ -224,8 +224,8 @@ def boot(image: bytes, cpu: str, memory: str, machine: str = "q35", until: str |
     """Boots an image headless. Returns (exit status, serial output).
 
     `disk` is attached as a virtio disk. Each of the `steps` is a text to wait
-    for, or a pattern, and what to do then: type a text (see `press_keys`), or one of the
-    actions below. The text must appear on the screen or, if it starts with
+    for, or a pattern, and what to do then: type a text (see `press_keys`), or
+    one of the actions below. The text must appear on the screen or, if it starts with
     "serial:", on the serial port after the last such text. What the screen
     showed is added to the output.
 
@@ -261,7 +261,7 @@ def boot(image: bytes, cpu: str, memory: str, machine: str = "q35", until: str |
                     break
                 if steps:
                     wanted, action = steps[0]
-                    monitor = monitor or Monitor(port)
+                    monitor = monitor or Monitor(port, process)
                     if isinstance(wanted, str) and wanted.startswith("serial:"):
                         wanted = wanted.removeprefix("serial:")
                         found = read_serial(serial).find(wanted, position)
@@ -733,8 +733,20 @@ def build_identity(binaries: Binaries) -> dict:
 class Monitor:
     """Minimal client for the QEMU machine protocol."""
 
-    def __init__(self, port: int) -> None:
-        self.connection = socket.create_connection(("127.0.0.1", port), timeout=30)
+    def __init__(self, port: int, process: subprocess.Popen) -> None:
+        # QEMU needs a moment before it listens. Linux refuses at once until
+        # then, while Windows keeps trying for two seconds.
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                self.connection = socket.create_connection(("127.0.0.1", port), timeout=30)
+                break
+            except ConnectionRefusedError:
+                if process.poll() is not None:
+                    raise ToolError(f"QEMU ended with status {process.returncode}") from None
+                if time.monotonic() > deadline:
+                    raise ToolError("QEMU does not listen for commands") from None
+                time.sleep(0.05)
         self.stream = self.connection.makefile("rw", encoding="utf-8")
         self.stream.readline()  # greeting
         self.execute("qmp_capabilities")
@@ -848,5 +860,10 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
-    except ToolError as error:
-        sys.exit(f"error: {error}")
+    except Exception as error:
+        if os.environ.get("GITHUB_ACTIONS"):
+            # Public, unlike the job's log. A line break would end it.
+            print(f"::error title={type(error).__name__}::{error}".replace("\n", " "), flush=True)
+        if isinstance(error, ToolError):
+            sys.exit(f"error: {error}")
+        raise

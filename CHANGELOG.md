@@ -37,6 +37,7 @@
 
 ### Changed
 
+- The boot tests wait until QEMU listens for commands. Before, those that type at the console could not run on Linux.
 - `poll` takes a time limit.
 
 ### Security
