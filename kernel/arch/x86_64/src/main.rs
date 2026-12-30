@@ -13,6 +13,8 @@ mod framebuffer;
 mod gdt;
 mod heap;
 mod interrupts;
+mod ioapic;
+mod keyboard;
 mod log;
 mod memory;
 mod paging;
@@ -25,6 +27,7 @@ mod syscall;
 mod thread;
 mod thread_tests;
 mod user_space;
+mod virtio_block;
 
 use alloc::string::String;
 use alloc::vec::Vec;

@@ -1,6 +1,6 @@
 # 0009: Where drivers and services run
 
-**Status:** Proposed, 2026-12-29. Nothing has been built on it yet.
+**Status:** Accepted, 2026-12-29
 
 ## Context
 
@@ -8,11 +8,11 @@ M4 adds the first drivers (keyboard, disk) and the first service (a filesystem).
 
 A device that uses direct memory access (DMA) can read and write any physical memory. Only an IOMMU can limit that, and we do not support one yet. So a disk driver outside the kernel could still take over the machine through its device.
 
-## Proposal
+## Decision
 
 - **Drivers start inside the kernel**, small, and split into portable logic that is tested on the host and a thin layer that touches the device.
 - **Services run as isolated programs.** The filesystem is the first, and reaches the disk through a handle.
-- **Programs see a device only as a handle.** Whether a driver is in the kernel does not show, so it can move out later without changing the programs that use it.
+- **Programs see a device only as a channel**, which carries requests, answers and events. Whether a driver is in the kernel does not show, so it can move out later without changing the programs that use it.
 - **Revisit once an IOMMU is supported**, starting with the drivers that parse the most untrusted input: USB and network.
 
 ## Alternatives

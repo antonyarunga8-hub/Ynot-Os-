@@ -7,6 +7,8 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+pub mod devices;
+
 pub const VECTOR: u8 = 0x80;
 
 /// Call numbers, with their arguments and the value they return.

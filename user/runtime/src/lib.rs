@@ -2,6 +2,8 @@
 //! wrappers around the system calls.
 #![no_std]
 
+pub mod devices;
+
 pub use ynot_abi as abi;
 
 use abi::{Error, ExitStatus, MAX_LOG, NO_HANDLE, call};

@@ -22,6 +22,8 @@
 - A program archive in the boot image (boot protocol version 2), and the first programs: `init` and `echo`.
 - A test image in which a hostile program attacks the release kernel.
 - Device discovery: ACPI tables for processors and interrupt routing, and a list of PCI devices.
+- PS/2 keyboard driver and read-only virtio disk driver, which programs use through channels.
+- Device interrupts through the I/O APIC and MSI-X.
 - Architecture documentation and decision records 0001 to 0009.
 
 ### Security

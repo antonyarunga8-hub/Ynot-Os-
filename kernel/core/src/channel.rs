@@ -108,6 +108,16 @@ impl<W> Channel<W> {
         }
     }
 
+    /// Whether the other end is open. If so, `caller` is woken when it closes,
+    /// or when a message arrives.
+    pub fn watch(&mut self, side: Side, caller: W) -> bool {
+        let (own, peer) = self.ends(side);
+        if peer.open {
+            own.waiter = Some(caller);
+        }
+        peer.open
+    }
+
     /// Returns a thread to wake. Unread messages at this end are discarded;
     /// those already sent to the other end can still be received.
     pub fn close(&mut self, side: Side) -> Option<W> {
@@ -169,6 +179,14 @@ mod tests {
             Received::Message { wake: Some(10), .. }
         ));
         assert_eq!(c.send(A, text("last"), 10), Sent::Done { wake: None });
+    }
+
+    #[test]
+    fn watching_reports_a_closed_peer() {
+        let mut c = Channel::new();
+        assert!(c.watch(A, 10));
+        assert_eq!(c.close(B), Some(10));
+        assert!(!c.watch(A, 10));
     }
 
     #[test]

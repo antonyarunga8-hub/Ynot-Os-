@@ -1,7 +1,7 @@
 //! Local interrupt controller (APIC) and the periodic timer.
 
 use crate::cpu::{self, Processor, in8, out8};
-use crate::{paging, thread};
+use crate::{keyboard, paging, thread, virtio_block};
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};
 use ynot_x86_paging::MapError;
@@ -12,6 +12,8 @@ pub const TICKS_PER_SECOND: u32 = 100;
 const LEGACY_FIRST: u8 = 0x20;
 const LEGACY_LAST: u8 = 0x2F;
 const TIMER: u8 = 0x30;
+pub const KEYBOARD: u8 = 0x31;
+pub const DISK: u8 = 0x32;
 const SPURIOUS: u8 = 0xFF;
 
 const APIC_BASE_MSR: u32 = 0x1B;
@@ -19,6 +21,7 @@ const APIC_ENABLE: u64 = 1 << 11;
 const X2APIC_ENABLE: u64 = 1 << 10;
 
 // Register offsets in the memory-mapped layout.
+const IDENTIFIER: u32 = 0x20;
 const TASK_PRIORITY: u32 = 0x80;
 const END_OF_INTERRUPT: u32 = 0xB0;
 const SPURIOUS_VECTOR: u32 = 0xF0;
@@ -98,6 +101,21 @@ fn write(register: u32, value: u32) {
     }
 }
 
+/// This processor's address as a target for interrupts.
+pub fn apic_id() -> u8 {
+    let register = read(IDENTIFIER);
+    // The boot processor of any machine we support fits in eight bits.
+    match ACCESS.load(Ordering::Relaxed) {
+        X2APIC => register as u8,
+        _ => (register >> 24) as u8,
+    }
+}
+
+/// Where a device writes to interrupt this processor directly.
+pub fn message_address() -> u32 {
+    0xFEE0_0000 | (apic_id() as u32) << 12
+}
+
 /// Handles an interrupt. Returns `false` if nothing should have raised it.
 /// Runs with interrupts masked. Must not allocate, and may take only an
 /// `InterruptLock`.
@@ -110,6 +128,17 @@ pub fn handle(vector: u64) -> bool {
             // First, because the tick may switch to another thread.
             write(END_OF_INTERRUPT, 0);
             thread::on_tick(now);
+            true
+        }
+        v if v == KEYBOARD as u64 || v == DISK as u64 => {
+            if v == KEYBOARD as u64 {
+                keyboard::on_interrupt();
+            } else {
+                virtio_block::on_interrupt();
+            }
+            write(END_OF_INTERRUPT, 0);
+            // Whoever was waiting for the device can run at once.
+            thread::preempt();
             true
         }
         // Spurious interrupts must not be acknowledged.

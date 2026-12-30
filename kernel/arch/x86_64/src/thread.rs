@@ -379,6 +379,15 @@ pub fn wake(id: ThreadId) {
     with_threads(|t| t.policy.wake(id));
 }
 
+/// As [`block`], but returns by `deadline` at the latest, in ticks.
+pub fn block_until(deadline: u64) {
+    assert_may_block();
+    let _interrupts = InterruptsOff::new();
+    if with_threads(|t| t.policy.sleep_current(deadline)) {
+        switch();
+    }
+}
+
 /// Waits for at least `ticks` timer ticks.
 pub fn sleep(ticks: u64) {
     assert_may_block();
@@ -398,6 +407,12 @@ pub fn on_tick(now: u64) {
         Some(threads) => threads.policy.advance_clock(now),
         None => return,
     }
+    preempt();
+}
+
+/// Lets another thread run, now or as soon as no lock is held. For interrupt
+/// handlers, once the interrupt has been acknowledged.
+pub fn preempt() {
     if sync::preemption_allowed() {
         switch();
     } else {
