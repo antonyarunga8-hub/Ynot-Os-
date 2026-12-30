@@ -8,10 +8,12 @@ use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use ynot_abi::{Error, ExitStatus, NO_HANDLE, PROGRAM_END, PROGRAM_START, STACK_SIZE, STACK_TOP};
+use ynot_abi::{
+    Error, ExitStatus, MAX_POLL, NO_HANDLE, PROGRAM_END, PROGRAM_START, STACK_SIZE, STACK_TOP,
+};
 use ynot_elf::Image;
 use ynot_kernel_core::archive::Archive;
-use ynot_kernel_core::channel::{Channel, Received, Sent, Side};
+use ynot_kernel_core::channel::{self, Channel, Received, Sent, Side};
 use ynot_kernel_core::handles::HandleTable;
 use ynot_kernel_core::scheduler::ThreadId;
 use ynot_x86_paging::{Access, MapError, PAGE_SIZE};
@@ -19,6 +21,7 @@ use ynot_x86_paging::{Access, MapError, PAGE_SIZE};
 /// Together these bound the kernel memory that programs can make it use.
 const MAX_PROCESSES: usize = 32;
 const MAX_HANDLES: usize = 128;
+const _: () = assert!(MAX_POLL <= u64::BITS as usize);
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 /// Processes whose memory has not been released yet.
@@ -31,9 +34,11 @@ fn wake_waiter(waiter: Option<ThreadId>) {
     }
 }
 
+type Message = channel::Message<Object>;
+
 /// One end of a channel. Dropping it closes that end.
 pub struct Endpoint {
-    channel: Arc<KernelLock<Channel<ThreadId>>>,
+    channel: Arc<KernelLock<Channel<ThreadId, Object>>>,
     side: Side,
 }
 
@@ -47,7 +52,13 @@ impl Endpoint {
         (end(Side::A), end(Side::B))
     }
 
-    pub fn send(&self, mut message: Box<[u8]>) -> Result<(), Error> {
+    /// Sends a message without a handle. Waits while the channel is full.
+    pub fn send(&self, data: Box<[u8]>) -> Result<(), Error> {
+        self.send_message(Message { data, handle: None }, true)
+    }
+
+    /// An end that the message carries must have departed.
+    fn send_message(&self, mut message: Message, wait: bool) -> Result<(), Error> {
         loop {
             let caller = thread::current();
             let sent = self.channel.lock().send(self.side, message, caller);
@@ -57,6 +68,7 @@ impl Endpoint {
                     return Ok(());
                 }
                 Sent::Closed => return Err(Error::Closed),
+                Sent::Full(_) if !wait => return Err(Error::WouldWait),
                 Sent::Full(unsent) => message = unsent,
             }
             thread::block();
@@ -68,27 +80,45 @@ impl Endpoint {
         self.channel.lock().watch(self.side, thread::current())
     }
 
+    /// Waits for a message. A handle that comes with it is closed.
     pub fn receive(&self, limit: usize) -> Result<Box<[u8]>, Error> {
+        self.receive_message(limit, true).map(|m| m.data)
+    }
+
+    /// `room` is whether the caller can take a handle.
+    fn receive_message(&self, limit: usize, room: bool) -> Result<Message, Error> {
         loop {
             let caller = thread::current();
-            let received = self.channel.lock().receive(self.side, limit, caller);
+            let received = self.channel.lock().receive(self.side, limit, room, caller);
             match received {
-                Received::Message { data, wake } => {
+                Received::Message { message, wake } => {
                     wake_waiter(wake);
-                    return Ok(data);
+                    if let Some(Object::Endpoint(end)) = &message.handle {
+                        end.arrive();
+                    }
+                    return Ok(message);
                 }
                 Received::Closed => return Err(Error::Closed),
                 Received::TooLong => return Err(Error::TooLong),
+                Received::NoRoom => return Err(Error::LimitReached),
                 Received::Empty => thread::block(),
             }
         }
+    }
+
+    fn arrive(&self) {
+        let wake = self.channel.lock().arrive(self.side);
+        wake_waiter(wake);
     }
 }
 
 impl Drop for Endpoint {
     fn drop(&mut self) {
-        let wake = self.channel.lock().close(self.side);
+        let (wake, unread) = self.channel.lock().close(self.side);
         wake_waiter(wake);
+        // Closes the ends in these messages. They hold none themselves, so this
+        // goes no deeper.
+        drop(unread);
     }
 }
 
@@ -202,7 +232,7 @@ impl Process {
             .ok_or(Error::BadHandle)
     }
 
-    pub fn endpoint(&self, handle: u32) -> Result<Arc<Endpoint>, Error> {
+    fn endpoint(&self, handle: u32) -> Result<Arc<Endpoint>, Error> {
         match self.object(handle)? {
             Object::Endpoint(endpoint) => Ok(endpoint),
             _ => Err(Error::BadHandle),
@@ -221,6 +251,77 @@ impl Process {
                 .map_err(|_| Error::LimitReached)
         };
         Ok((add(a)?, add(b)?))
+    }
+
+    /// `give` moves with the message, but stays here if sending fails.
+    pub fn send(&self, to: u32, data: Box<[u8]>, give: u32, wait: bool) -> Result<(), Error> {
+        let endpoint = self.endpoint(to)?;
+        if give == NO_HANDLE {
+            return endpoint.send_message(Message { data, handle: None }, wait);
+        }
+        let object = self.object(give)?;
+        let travelling = match &object {
+            // In its own inbox, nobody could ever receive it.
+            Object::Endpoint(end) if Arc::ptr_eq(&end.channel, &endpoint.channel) => {
+                return Err(Error::BadHandle);
+            }
+            Object::Endpoint(end) => Some(end.clone()),
+            _ => None,
+        };
+        if let Some(end) = &travelling
+            && !end.channel.lock().depart(end.side)
+        {
+            return Err(Error::Busy);
+        }
+        let message = Message {
+            data,
+            handle: Some(object),
+        };
+        if let Err(error) = endpoint.send_message(message, wait) {
+            if let Some(end) = travelling {
+                end.arrive();
+            }
+            return Err(error);
+        }
+        // Only this process's one thread uses the table, so it is still there.
+        self.close(give)
+    }
+
+    /// Returns the message and the handle that came with it, or `NO_HANDLE`.
+    pub fn receive(&self, from: u32, limit: usize) -> Result<(Box<[u8]>, u32), Error> {
+        let endpoint = self.endpoint(from)?;
+        let room = self.handles.lock().room() > 0;
+        let message = endpoint.receive_message(limit, room)?;
+        let given = match message.handle {
+            Some(object) => self.handles.lock().insert(object),
+            None => Ok(NO_HANDLE),
+        };
+        Ok((message.data, given.map_err(|_| Error::LimitReached)?))
+    }
+
+    /// Waits until receiving from one of the handles would not wait. Returns a
+    /// bit for each that is ready, or zero if there are no handles.
+    pub fn poll(&self, handles: impl Iterator<Item = u32>) -> u64 {
+        let ends: Vec<_> = handles.map(|handle| self.endpoint(handle)).collect();
+        if ends.is_empty() {
+            return 0;
+        }
+        loop {
+            let caller = thread::current();
+            let mut ready = 0;
+            for (index, end) in ends.iter().enumerate() {
+                let is_ready = match end {
+                    Ok(end) => end.channel.lock().poll(end.side, caller),
+                    // Receiving fails at once.
+                    Err(_) => true,
+                };
+                ready |= (is_ready as u64) << index;
+            }
+            if ready != 0 {
+                return ready;
+            }
+            thread::block();
+        }
     }
 
     pub fn close(&self, handle: u32) -> Result<(), Error> {

@@ -15,6 +15,13 @@ name = "ynot-elf"
 version = "0.1.0"
 
 [[package]]
+name = "ynot-fs"
+version = "0.1.0"
+dependencies = [
+ "ynot-abi",
+]
+
+[[package]]
 name = "ynot-kernel"
 version = "0.1.0"
 dependencies = [
@@ -44,6 +51,7 @@ dependencies = [
 name = "ynot-programs"
 version = "0.1.0"
 dependencies = [
+ "ynot-fs",
  "ynot-user",
 ]
 

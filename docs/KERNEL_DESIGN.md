@@ -80,7 +80,7 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 ### System calls (`syscall.rs`, `abi`)
 
 - Programs use `int 0x80`. Entry goes through the same path as exceptions, on the thread's own kernel stack, with interrupts on during the call.
-- There are eight calls: exit, log, channel, send, receive, close, start and wait. The `abi` crate documents them. They are not stable.
+- There are ten calls: exit, log, channel, send, receive, close, start, wait, poll and try-send. The `abi` crate documents them. They are not stable.
 - **Invariant:** a program can act only on objects it holds a handle to. Starting programs needs a launcher handle, which only `init` receives. Writing to the log is the one exception, for debugging.
 - Log text from programs is limited to printable ASCII and labelled with the program's name, so it cannot imitate the kernel.
 
@@ -89,7 +89,18 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - A channel has two ends. Each carries messages of up to 1 KiB, copied by the kernel, in order.
 - Four messages can wait in each direction. After that, senders wait.
 - When one end closes, the other can still read what was already sent, and then gets an error.
-- A handle can be given to a program when it starts, but not yet sent in a message.
+- A message can carry one handle, which moves to the receiver. If sending fails, the sender keeps it ([ADR 0010](DECISIONS/0010-handles-in-messages.md)).
+- **Invariant:** a channel end that is on its way in a message has no handles in its own inbox. So ends cannot form a circle that nobody can reach, and closing one never goes more than one level deep.
+- At most one handle waits in each direction. With the limits on messages and handles, that bounds what programs can make the kernel store.
+- `poll` waits for up to 64 channels and reports every one that is ready.
+
+### File service (`user/fs`, `user/programs/src/bin/files.rs`)
+
+- An isolated program, not part of the kernel. It reads a [read-only volume](DECISIONS/0011-read-only-volumes.md) from the disk that `init` gives it.
+- A channel to it stands for one file or directory. Opening a path gives a new channel, and no path leads out of the directory it starts from.
+- **Invariant:** the service never waits for a client. One that does not read its answers is dropped, and handles that nobody asked for are closed.
+- **Failure:** a damaged sector gives an error for that request only. A disk without a volume, or with a damaged header, is refused.
+- It ends once every client has gone. Up to 60 files and directories can be open at once.
 
 ### Device discovery (`acpi.rs`, `pci.rs`, `devices.rs`)
 
@@ -122,6 +133,8 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 
 - One processor. The locks rely on that for never being contended, and need review before a second one is started.
 - Every thread has the same priority, and waking sleepers takes time proportional to the number of threads.
+- The limit on open files is shared by every client, so one program can use it up.
+- Every read is copied three times and carries at most 1016 bytes, and the file service has no cache apart from the last sector.
 - A process cannot be stopped from outside. One that never ends keeps its memory, and `init` ending does not end the others.
 - Processes have one thread, cannot ask for more memory and cannot share any.
 - If the kernel heap runs out during a system call, the kernel panics. The limits above keep programs from causing that, but the calls should fail instead.

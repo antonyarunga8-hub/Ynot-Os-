@@ -4,14 +4,15 @@ Tests run the actual operating system. Compiling is not evidence that something 
 
 | Level | What it covers | Where |
 |---|---|---|
-| Unit | Portable logic, on the host | `abi`, `boot/protocol`, `boot/elf`, `kernel/core`, `kernel/arch/x86_64/paging` |
-| Randomised | Corrupted kernel headers, program archives and ACPI tables; every pair of keyboard bytes; the frame allocator, page tables, heap and scheduling policy under random use | Same crates |
+| Unit | Portable logic, on the host | `abi`, `boot/protocol`, `boot/elf`, `kernel/core`, `kernel/arch/x86_64/paging`, `user/fs` |
+| Randomised | Corrupted kernel headers, program archives and ACPI tables; every pair of keyboard bytes; a volume with each of its bytes changed in turn; the frame allocator, page tables, heap and scheduling policy under random use | Same crates |
 | Boot | The release kernel, repeated, with minimal and full CPU features, both APIC modes, RAM above 4 GiB, an older chipset, and devices behind a PCI bridge | `tools/ynot.py boot-test` |
 | Fault injection | Twenty deliberate faults, each of which must be stopped and reported | Same |
 | Stress | Every free frame is taken and overwritten, then the kernel must still work. This would expose memory reclaimed while still in use. Separately, 400 short-lived threads allocate, sleep and compute, and `init` runs 20 times without losing a page | Same |
 | Isolation | A hostile program makes 28 attacks on the release kernel while another never gives up the processor. See [security](SECURITY_ARCHITECTURE.md#isolation-of-programs) | Same |
 | Bad programs | Damaged archives, and an `init` that is missing, invalid, misplaced or failing | Same |
 | Devices | A program reads every sector of a disk with known contents, tries bad requests, then checks a line typed on the keyboard. Runs with both interrupt modes | Same |
+| File service | Listing and reading files of awkward sizes, paths that try to escape, bad requests, a client that never reads its answers, more clients than fit, four programs reading at once, and a damaged sector. Separately, a missing disk, a blank disk and a damaged volume | Same |
 | Loader rejection | Truncated and invalid kernels | Same |
 | Reproducibility | Two builds in different directories give identical images | `tools/ynot.py repro` |
 
@@ -25,7 +26,7 @@ Isolation tests are checked too. When they were written, protections were remove
 - switching the address space, and the kernel stack, between threads
 - the ban on floating-point and vector instructions. Vector instructions are blocked by two settings, and the test notices only when both are gone.
 
-The device test was checked in the same way: it fails if the keyboard's interrupt or the disk's is cut off.
+The device test was checked in the same way: it fails if the keyboard's interrupt or the disk's is cut off. So were the file service and handles in messages, by removing one protection at a time: dropping silent clients, closing unwanted handles, checking checksums, both rules about channel ends on their way, and closing unread handles.
 
 ## Not covered yet
 

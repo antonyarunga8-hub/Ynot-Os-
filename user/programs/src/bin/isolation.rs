@@ -6,7 +6,10 @@
 use ynot_programs::churn;
 use ynot_user::abi::ExitStatus::{self, Exited, Faulted};
 use ynot_user::abi::{Error, MAX_MESSAGE};
-use ynot_user::{Handle, channel, close, print, receive, send, start, wait};
+use ynot_user::{
+    Handle, channel, close, poll, print, receive, receive_handle, send, send_handle, start,
+    try_send, wait,
+};
 
 ynot_user::program!(main);
 
@@ -102,6 +105,7 @@ fn run(launcher: Handle) -> Outcome {
     registers(launcher)?;
     memory(launcher)?;
     channels(launcher)?;
+    transfers(launcher).map_err(|_| "a call failed while sending handles")??;
     programs(launcher)
 }
 
@@ -200,4 +204,116 @@ fn programs(launcher: Handle) -> Outcome {
         return Err("the process limit did not apply");
     }
     running.into_iter().flatten().try_for_each(end_echo)
+}
+
+/// Handles in messages. The inner result says what was wrong.
+fn transfers(launcher: Handle) -> Result<Outcome, Error> {
+    let mut buffer = [0; 16];
+    let (a, b) = channel()?;
+    let (c, d) = channel()?;
+    let (e, f) = channel()?;
+
+    // One moves, still works, and is gone from here under its old name.
+    send(c, b"early")?;
+    send_handle(a, b"take", d)?;
+    if send(d, b"x") != Err(Error::BadHandle) {
+        return Ok(Err("a sent handle still works"));
+    }
+    let (message, given) = receive_handle(b, &mut buffer)?;
+    let (true, Some(d)) = (message == b"take", given) else {
+        return Ok(Err("a handle did not arrive"));
+    };
+    if receive(d, &mut buffer)? != b"early" {
+        return Ok(Err("a sent channel lost a message"));
+    }
+
+    // Refused, and the handle stays.
+    if send_handle(a, b"", b) != Err(Error::BadHandle)
+        || send_handle(a, b"", a) != Err(Error::BadHandle)
+        || send_handle(a, b"", Handle(99)) != Err(Error::BadHandle)
+    {
+        return Ok(Err("a channel was sent through itself"));
+    }
+    // An end with an unread handle cannot go into another: that is how a circle
+    // would begin.
+    send_handle(a, b"", c)?;
+    if send_handle(e, b"", b) != Err(Error::Busy) {
+        return Ok(Err("an end with a handle inside was sent"));
+    }
+    // A second handle would wait, and so would one for an end on its way.
+    if try_send(a, b"", Some(d)) != Err(Error::WouldWait) {
+        return Ok(Err("two handles wait in one channel"));
+    }
+    let (_, Some(c)) = receive_handle(b, &mut buffer)? else {
+        return Ok(Err("a handle did not arrive"));
+    };
+    send_handle(e, b"", b)?;
+    if try_send(a, b"", Some(d)) != Err(Error::WouldWait) {
+        return Ok(Err("a handle was sent to an end on its way"));
+    }
+    let (_, Some(b)) = receive_handle(f, &mut buffer)? else {
+        return Ok(Err("a handle did not arrive"));
+    };
+    send(c, b"kept")?;
+    if receive(d, &mut buffer)? != b"kept" {
+        return Ok(Err("a refused handle was damaged"));
+    }
+
+    // Closing a channel closes what is on its way in it.
+    send_handle(a, b"", d)?;
+    close(b)?;
+    if receive(c, &mut buffer) != Err(Error::Closed) {
+        return Ok(Err("a handle outlived its message"));
+    }
+    if send_handle(a, b"", c) != Err(Error::Closed) || close(c).is_err() {
+        return Ok(Err("a failed send took the handle"));
+    }
+    close(a)?;
+
+    // Without room for a handle, the message stays until there is.
+    let (g, h) = channel()?;
+    send_handle(e, b"full", g)?;
+    let mut filling = [None; 200];
+    let mut count = 0;
+    loop {
+        match channel() {
+            Ok((x, y)) => {
+                // Leaves one more each time.
+                close(x)?;
+                filling[count] = Some(y);
+                count += 1;
+            }
+            Err(Error::LimitReached) => break,
+            Err(error) => return Err(error),
+        }
+    }
+    // A channel needs two, so there is still room for one.
+    filling[count] = Some(start(launcher, "echo", None)?);
+    if receive_handle(f, &mut buffer) != Err(Error::LimitReached) {
+        return Ok(Err("a handle arrived without room for it"));
+    }
+    close(h)?;
+    let (message, given) = receive_handle(f, &mut buffer)?;
+    if (message, given) != (b"full", Some(h)) {
+        return Ok(Err("a message was lost for lack of room"));
+    }
+    close(h)?;
+    for handle in filling.into_iter().flatten() {
+        close(handle)?;
+    }
+
+    // Polling reports every channel that is ready, and bad handles.
+    let (g, h) = channel()?;
+    send(g, b"x")?;
+    if poll(&[f, h, Handle(999), g])? != 0b0110 || poll(&[])? != 0 {
+        return Ok(Err("polling was wrong"));
+    }
+    close(g)?;
+    close(h)?;
+    close(e)?;
+    if poll(&[f])? != 1 {
+        return Ok(Err("polling missed a closed channel"));
+    }
+    close(f)?;
+    Ok(Ok(()))
 }

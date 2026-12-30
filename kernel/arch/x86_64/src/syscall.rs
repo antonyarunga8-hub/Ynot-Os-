@@ -6,7 +6,7 @@ use crate::{cpu, log};
 use alloc::boxed::Box;
 use alloc::vec;
 use core::fmt::{self, Write};
-use ynot_abi::{Error, ExitStatus, MAX_LOG, MAX_MESSAGE, MAX_NAME, call};
+use ynot_abi::{Error, ExitStatus, MAX_LOG, MAX_MESSAGE, MAX_NAME, MAX_POLL, call};
 
 pub enum Outcome {
     /// The status and value registers.
@@ -75,21 +75,26 @@ fn perform(process: &Process, number: u64, [a, b, c, d]: [u64; 4]) -> Result<u64
             let (first, second) = process.create_channel()?;
             Ok(first as u64 | (second as u64) << 32)
         }
-        call::SEND => {
-            let endpoint = process.endpoint(handle(a)?)?;
+        call::SEND | call::TRY_SEND => {
             let mut message: Box<[u8]> = vec![0; length(c, MAX_MESSAGE)?].into();
             process.space.read(b, &mut message)?;
-            endpoint.send(message)?;
+            process.send(handle(a)?, message, handle(d)?, number == call::SEND)?;
             Ok(0)
         }
         call::RECEIVE => {
-            let endpoint = process.endpoint(handle(a)?)?;
             let capacity = length(c, MAX_MESSAGE)?;
             // Before taking a message, which would otherwise be lost.
             process.space.check_writable(b, capacity)?;
-            let message = endpoint.receive(capacity)?;
+            let (message, given) = process.receive(handle(a)?, capacity)?;
             process.space.write(b, &message)?;
-            Ok(message.len() as u64)
+            Ok(message.len() as u64 | (given as u64) << 32)
+        }
+        call::POLL => {
+            let mut buffer = [0; 4 * MAX_POLL];
+            let list = &mut buffer[..4 * length(b, MAX_POLL)?];
+            process.space.read(a, list)?;
+            let (handles, _) = list.as_chunks::<4>();
+            Ok(process.poll(handles.iter().map(|h| u32::from_le_bytes(*h))))
         }
         call::CLOSE => process.close(handle(a)?).map(|()| 0),
         call::START => {

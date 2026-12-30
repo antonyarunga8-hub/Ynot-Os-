@@ -28,8 +28,8 @@ sudo apt-get install qemu-system-x86 ovmf
 
 | Command | Result |
 |---|---|
-| `python tools/ynot.py build` | `build/ynot-os-x86_64.img`, a bootable GPT disk image |
-| `python tools/ynot.py run` | Builds and boots it in a QEMU window, with the kernel log in the terminal |
+| `python tools/ynot.py build` | `build/ynot-os-x86_64.img`, a bootable GPT disk image, and `build/ynot-system.vol`, a volume with the files under `system/` |
+| `python tools/ynot.py run` | Builds and boots both in a QEMU window, with the kernel log in the terminal |
 | `python tools/ynot.py check` | Formatting, lints and unit tests |
 | `python tools/ynot.py boot-test` | Boot and fault-injection tests, with logs in `build/boot-tests/` |
 | `python tools/ynot.py boot-test --only TEXT` | Only the boot tests whose name contains `TEXT` |
@@ -58,6 +58,10 @@ Set by `\YNOT\CMDLINE.TXT` in the image. A normal build leaves it empty.
 3. Start it from `init`, and give it the handle it needs.
 
 Names use lower-case letters, digits and hyphens, up to 16 characters.
+
+## Adding a system file
+
+Put it under `system/`. Names can use printable ASCII except `/`, up to 40 characters. The volume is attached as a second disk, because there is no driver yet for the one that the system starts from.
 
 ## Troubleshooting
 

@@ -218,9 +218,9 @@ fn bad_system_calls(channel: Handle) -> u32 {
         (call::RECEIVE, [own, code, 16, 0], Error::BadAddress),
         (call::RECEIVE, [own, good, u64::MAX, 0], Error::TooLong),
         // Handles it does not have, or of the wrong kind.
-        (call::SEND, [closed, good, 1, 0], Error::BadHandle),
-        (call::SEND, [none, good, 1, 0], Error::BadHandle),
-        (call::SEND, [1 << 32 | own, good, 1, 0], Error::BadHandle),
+        (call::SEND, [closed, good, 1, none], Error::BadHandle),
+        (call::SEND, [none, good, 1, none], Error::BadHandle),
+        (call::SEND, [1 << 32 | own, good, 1, none], Error::BadHandle),
         (call::RECEIVE, [77, good, 16, 0], Error::BadHandle),
         (call::CLOSE, [closed, 0, 0, 0], Error::BadHandle),
         (call::CLOSE, [none, 0, 0, 0], Error::BadHandle),
@@ -228,8 +228,21 @@ fn bad_system_calls(channel: Handle) -> u32 {
         // Starting a program without the right to.
         (call::START, [own, good, 0, none], Error::BadHandle),
         (call::START, [0, good, 4, none], Error::BadHandle),
-        (call::SEND, [open, good, 1, 0], Error::Closed),
+        (call::SEND, [open, good, 1, none], Error::Closed),
         (call::RECEIVE, [open, good, 16, 0], Error::Closed),
+        // Giving away what it does not have, or an end through itself.
+        (call::SEND, [own, good, 1, 77], Error::BadHandle),
+        (call::SEND, [own, good, 1, 1 << 32], Error::BadHandle),
+        (call::SEND, [own, good, 1, own], Error::BadHandle),
+        (
+            call::TRY_SEND,
+            [own, DIRECT_MAP, 1, none],
+            Error::BadAddress,
+        ),
+        // Waiting for a list that is not the program's memory, or too long.
+        (call::POLL, [KERNEL_IMAGE, 4, 0, 0], Error::BadAddress),
+        (call::POLL, [good, 65, 0, 0], Error::TooLong),
+        (call::POLL, [good, 1 << 62, 0, 0], Error::TooLong),
     ];
     for (index, (number, arguments, expected)) in cases.into_iter().enumerate() {
         // SAFETY: `buffer` is the only valid memory among the arguments.

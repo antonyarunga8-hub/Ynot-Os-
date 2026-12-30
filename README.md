@@ -2,9 +2,9 @@
 
 An independent operating system with its own boot loader and its own kernel. It is not a Linux distribution, an Android fork or a desktop theme.
 
-**Status: early prototype.** The kernel boots in the QEMU emulator, handles exceptions and timer interrupts, manages its own memory, and runs isolated programs that exchange messages. It has simple drivers for a keyboard, a read-only virtual disk, a serial port, a timer and a basic screen. It has no filesystem, network or user interface yet, and it has never been run on physical hardware.
+**Status: early prototype.** The kernel boots in the QEMU emulator, handles exceptions and timer interrupts, manages its own memory, and runs isolated programs that exchange messages. It has simple drivers for a keyboard, a read-only virtual disk, a serial port, a timer and a basic screen. A service outside the kernel reads files from a read-only volume. It has no writable storage, network or user interface yet, and it has never been run on physical hardware.
 
-![Boot log of the Ynot OS kernel, captured from QEMU](docs/SNAPSHOTS/M04_DRIVERS/screen.png)
+![Boot log of the Ynot OS kernel, captured from QEMU](docs/SNAPSHOTS/M04_FILES/screen.png)
 
 ## Try it
 
@@ -29,6 +29,8 @@ python tools/ynot.py ci         # everything CI checks
 | `kernel/arch/x86_64` | x86-64 kernel: entry, exceptions, memory, timer, devices |
 | `kernel/arch/x86_64/paging` | Page-table logic, tested on the host |
 | `user/runtime`, `user/programs` | Runtime library for programs, and the programs themselves |
+| `user/fs` | Reader for read-only volumes, tested on the host |
+| `system` | Files on the system volume |
 | `tools` | Build, image, emulator and test tooling (Python standard library only) |
 | `docs` | Architecture, decisions and evidence |
 

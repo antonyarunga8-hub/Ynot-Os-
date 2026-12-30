@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 pub mod devices;
+pub mod files;
 
 pub const VECTOR: u8 = 0x80;
 
@@ -19,9 +20,17 @@ pub mod call {
     pub const LOG: u64 = 1;
     /// () -> both ends of a new channel: one handle in each 32-bit half.
     pub const CHANNEL: u64 = 2;
-    /// (endpoint, address, length). Waits while the channel is full.
+    /// (endpoint, address, length, handle to give or [`NO_HANDLE`]). Waits while
+    /// the channel is full. The given handle moves with the message, but stays
+    /// if the call fails.
+    ///
+    /// [`NO_HANDLE`]: super::NO_HANDLE
     pub const SEND: u64 = 3;
-    /// (endpoint, address, capacity) -> length. Waits for a message.
+    /// (endpoint, address, capacity) -> length in the low 32 bits, and the
+    /// handle that came with the message or [`NO_HANDLE`] in the high ones.
+    /// Waits for a message.
+    ///
+    /// [`NO_HANDLE`]: super::NO_HANDLE
     pub const RECEIVE: u64 = 4;
     /// (handle).
     pub const CLOSE: u64 = 5;
@@ -34,6 +43,12 @@ pub mod call {
     ///
     /// [`ExitStatus`]: super::ExitStatus
     pub const WAIT: u64 = 7;
+    /// (address of 32-bit handles, count) -> a bit for each that is ready. Waits
+    /// until one is. A handle is ready if receiving from it would not wait,
+    /// which includes failing at once.
+    pub const POLL: u64 = 8;
+    /// As [`SEND`], but fails instead of waiting.
+    pub const TRY_SEND: u64 = 9;
 }
 
 /// Stands for "none" where a handle is optional.
@@ -42,6 +57,7 @@ pub const NO_HANDLE: u32 = u32::MAX;
 pub const MAX_LOG: usize = 200;
 pub const MAX_MESSAGE: usize = 1024;
 pub const MAX_NAME: usize = 16;
+pub const MAX_POLL: usize = 64;
 
 /// Where a program's segments may be placed. Everything outside is refused.
 pub const PROGRAM_START: u64 = 0x40_0000;
@@ -81,6 +97,10 @@ errors! {
     NotFound = 8,
     /// The program file was rejected.
     BadProgram = 9,
+    /// The channel end holds an unread handle, so it cannot be sent.
+    Busy = 10,
+    /// The call would have to wait.
+    WouldWait = 11,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,9 +148,9 @@ mod tests {
     #[test]
     fn error_codes_round_trip_and_zero_is_success() {
         assert_eq!(Error::from_code(0), None);
-        for code in 1..=9 {
+        for code in 1..=11 {
             assert_eq!(Error::from_code(code).unwrap() as u64, code);
         }
-        assert_eq!(Error::from_code(10), None);
+        assert_eq!(Error::from_code(12), None);
     }
 }

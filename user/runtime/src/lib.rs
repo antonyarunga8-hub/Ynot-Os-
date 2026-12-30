@@ -3,6 +3,7 @@
 #![no_std]
 
 pub mod devices;
+pub mod files;
 
 pub use ynot_abi as abi;
 
@@ -12,6 +13,7 @@ use core::fmt::{self, Write};
 
 /// Names a kernel object that this program was given or created.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
 pub struct Handle(pub u32);
 
 /// Makes a system call and returns the status and value registers.
@@ -55,16 +57,59 @@ pub fn channel() -> Result<(Handle, Handle), Error> {
     Ok((Handle(both as u32), Handle((both >> 32) as u32)))
 }
 
-pub fn send(endpoint: Handle, message: &[u8]) -> Result<(), Error> {
+fn send_by(
+    number: u64,
+    endpoint: Handle,
+    message: &[u8],
+    give: Option<Handle>,
+) -> Result<(), Error> {
     let (address, length) = (message.as_ptr() as u64, message.len() as u64);
-    checked(call::SEND, [endpoint.0 as u64, address, length, 0]).map(drop)
+    let give = give.map_or(NO_HANDLE, |handle| handle.0) as u64;
+    checked(number, [endpoint.0 as u64, address, length, give]).map(drop)
 }
 
-/// Waits for a message and returns the part of `buffer` that holds it.
+/// Waits while the channel is full.
+pub fn send(endpoint: Handle, message: &[u8]) -> Result<(), Error> {
+    send_by(call::SEND, endpoint, message, None)
+}
+
+/// As [`send`]. `give` moves with the message, but stays here if this fails.
+pub fn send_handle(endpoint: Handle, message: &[u8], give: Handle) -> Result<(), Error> {
+    send_by(call::SEND, endpoint, message, Some(give))
+}
+
+/// Fails with [`Error::WouldWait`] instead of waiting.
+pub fn try_send(endpoint: Handle, message: &[u8], give: Option<Handle>) -> Result<(), Error> {
+    send_by(call::TRY_SEND, endpoint, message, give)
+}
+
+/// Waits for a message and returns the part of `buffer` that holds it. Closes a
+/// handle that comes with it, so that nobody can fill this program's table.
 pub fn receive(endpoint: Handle, buffer: &mut [u8]) -> Result<&[u8], Error> {
+    let (message, given) = receive_handle(endpoint, buffer)?;
+    if let Some(unwanted) = given {
+        close(unwanted)?;
+    }
+    Ok(message)
+}
+
+/// As [`receive`], but returns the handle too.
+pub fn receive_handle(
+    endpoint: Handle,
+    buffer: &mut [u8],
+) -> Result<(&[u8], Option<Handle>), Error> {
     let (address, capacity) = (buffer.as_mut_ptr() as u64, buffer.len() as u64);
-    let length = checked(call::RECEIVE, [endpoint.0 as u64, address, capacity, 0])?;
-    Ok(&buffer[..length as usize])
+    let value = checked(call::RECEIVE, [endpoint.0 as u64, address, capacity, 0])?;
+    let given = (value >> 32) as u32;
+    let given = (given != NO_HANDLE).then_some(Handle(given));
+    Ok((&buffer[..value as u32 as usize], given))
+}
+
+/// Waits until receiving from one of the handles would not wait. Returns a bit
+/// for each that is ready.
+pub fn poll(handles: &[Handle]) -> Result<u64, Error> {
+    let (address, count) = (handles.as_ptr() as u64, handles.len() as u64);
+    checked(call::POLL, [address, count, 0, 0])
 }
 
 pub fn close(handle: Handle) -> Result<(), Error> {

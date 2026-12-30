@@ -1,4 +1,5 @@
-"""Deterministic GPT disk image with a FAT16 EFI system partition.
+"""Deterministic disk images: a GPT disk with a FAT16 EFI system partition, and
+the read-only volume that holds the system's files.
 
 The same input files always give the same bytes: identifiers and timestamps are
 fixed, and nothing from the host leaks in.
@@ -142,3 +143,34 @@ def build_archive(programs: dict[str, bytes]) -> bytes:
         entries += struct.pack("<16sII", encoded, offset + len(files), len(data))
         files += data
     return header + entries + files
+
+
+def build_volume(tree: dict) -> bytes:
+    """Read-only volume from nested dictionaries. Read by user/fs/src/lib.rs."""
+    payload = SECTOR - 4
+    sectors = [b""]
+
+    def store(content: bytes) -> tuple[int, int]:
+        first = len(sectors)
+        sectors.extend(content[i:i + payload] for i in range(0, len(content), payload))
+        return first, len(content)
+
+    def store_directory(entries: dict) -> tuple[int, int]:
+        table = b""
+        for name, content in sorted(entries.items()):
+            encoded = name.encode("ascii")
+            if not re.fullmatch(rb"[ -.0-~]{1,40}", encoded) or name in (".", ".."):
+                raise ValueError(f"bad file name {name!r}")
+            directory = isinstance(content, dict)
+            place = store_directory(content) if directory else store(content)
+            table += struct.pack("<40sB7xQQ", encoded, 2 if directory else 1, *place)
+        return store(table)
+
+    root = store_directory(tree)
+    sectors[0] = struct.pack("<8sI4xQQQ", b"YNOTVOL", 1, len(sectors), *root)
+    volume = b""
+    for number, content in enumerate(sectors):
+        content = content.ljust(payload, b"\0")
+        checksum = zlib.crc32(content + struct.pack("<Q", number))
+        volume += content + struct.pack("<I", checksum)
+    return volume
