@@ -4,6 +4,7 @@
 
 extern crate alloc;
 
+mod claim;
 mod cpu;
 mod devices;
 mod exceptions;
@@ -22,6 +23,7 @@ mod process;
 mod qemu;
 mod screen;
 mod serial;
+mod shared_memory;
 mod stack;
 mod sync;
 mod syscall;

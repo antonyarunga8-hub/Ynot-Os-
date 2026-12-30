@@ -16,6 +16,7 @@ Tests run the actual operating system. Compiling is not evidence that something 
 | Network | The network service and a second machine written in Python (`tools/peer.py`): getting an address after a lost message, datagrams of many sizes, every port in use, a client that never reads, and an [attack](SECURITY_ARCHITECTURE.md#network-service). Both interrupt modes. Separately, the console with QEMU's own network, on a silent network, and without a card | Same |
 | Program files | Programs loaded from a volume, and files that are damaged, invalid, too large, hostile or greedy for memory | Same |
 | Stopping programs | In every state that a program can be in, more of them than can exist at once, and 20 times over without losing a page | Same |
+| Shared memory | Rules kept and broken by a second program, memory that outlives its creator, every limit, and a program that takes all it can. Also with 128 MiB, and 20 times over without losing a page | Same |
 | Console | A whole session at an emulated keyboard: every command, mistakes, Ctrl+C on a waiting and on a busy program, and programs that crash, flood the screen or try to erase it. What the screen shows is read from its pixels. Also on a small screen, without a keyboard, without a screen, and with a kernel crash | Same |
 | Loader rejection | Truncated and invalid kernels | Same |
 | Reproducibility | Two builds in different directories give identical images | `tools/ynot.py repro` |
@@ -37,6 +38,8 @@ Stopping was checked by removing each of the four places that make it work: the 
 The console was checked by removing, in turn: stopping on Ctrl+C, cleaning program output, keeping the log off the screen, and giving the screen back after the console and in a crash.
 
 The network was checked by breaking ten things in turn: waking the driver, giving buffers back to the card, its length limit, time limits, waiting for slow clients, closing ports, fragments, the UDP checksum, packets for others, and believing unasked ARP answers (on the host and in the system). The first version missed two, the length limit and the checksum, and the attack was extended until it noticed them.
+
+Shared memory was checked by nine breakages: writable views, views of views, executable memory, translations that are not flushed, mappings that do not keep memory alive, not unmapping at the end, never releasing, no limit on the total, and no reserve for other programs. At first nothing noticed the last two. The first gap led to the reserve and to the test with 128 MiB, the second to a test that claims memory without mapping it.
 
 ## Not covered yet
 

@@ -31,7 +31,7 @@ A test image replaces `init` with a program that starts a hostile one 28 times, 
 | Use privileged instructions, I/O ports or kernel interrupts | `halt`, `mask-interrupts`, `port-io`, `read-cr3`, `write-msr`, `load-tables`, `fake-timer` |
 | Use processor state that the kernel does not save | `vector-registers`, `x87` |
 | Bring down the kernel by crashing | `divide`, `invalid-opcode`, `breakpoint`, `single-step` |
-| Make the kernel read or write the wrong memory, or use a handle it does not hold | `system-calls`: 41 calls with bad arguments |
+| Make the kernel read or write the wrong memory, or use a handle it does not hold | `system-calls`: 50 calls with bad arguments |
 | Weaken the kernel through its flags or stack pointer | `alignment-flag`, `wild-stack` |
 | Use up handles or processes without limit | `handles`, and starting programs until refused |
 | Keep the processor for itself | `spin`, which runs for the whole test |
@@ -57,13 +57,17 @@ The same image loads program files that are cut short, have each byte of their h
 
 A program cannot refuse to be stopped. A third test image stops programs while they calculate, call the kernel without pause, wait in each possible way, or have not run yet. It checks that their peers notice, that others are not disturbed, and that no memory is lost. Only a program that holds a handle to a process can stop it.
 
+### Shared memory
+
+A test image shares memory with a program that keeps the rules, then with ones that do not. They cannot write through a handle that only allows reading, or have the kernel do it for them. They cannot execute shared memory, reach past its end, use it after giving it back, or reach it without mapping it. Nobody can take it away from someone who is using it, old contents never come back, and a program that takes all it can get leaves enough for others to start and work.
+
 ## What is not enforced
 
 - **Volumes are not authenticated.** Their checksums detect accidents. Anyone who can write to the disk can replace its contents and the checksums too, **including the programs on it**. One of them is the console, which gets the keyboard, the screen and the right to start programs. The kernel itself still limits it like any program.
 - **The network is not trustworthy.** Nothing on it is authenticated or encrypted. Anyone on the same network can answer in place of the DHCP server, the gateway or any other machine. Ports and transaction numbers can be guessed, because the system has no source of random numbers.
 - There is no firewall. Closed ports ignore what they get, and the machine answers pings.
 - **No verified boot.** Anyone who can write to the boot partition can replace the kernel or its command line. The parser checks that a kernel is well formed, not that it is authentic.
-- No permissions beyond handles, no users, and no resource accounting apart from fixed limits. A program can use as much processor time as the scheduler gives it.
+- No permissions beyond handles, no users, and no resource accounting apart from fixed limits. One program can use up all shared memory. A program can use as much processor time as the scheduler gives it.
 - `SGDT` and similar instructions reveal kernel addresses to programs on processors without UMIP.
 - No address-space layout randomisation. The addresses of the kernel and of programs are fixed.
 - No stack canaries.

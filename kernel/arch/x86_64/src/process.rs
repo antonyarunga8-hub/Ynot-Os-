@@ -1,13 +1,16 @@
 //! Processes: isolated programs, each with its own memory and handles.
 
+use crate::claim::Claim;
+use crate::shared_memory::SharedMemory;
 use crate::sync::KernelLock;
 use crate::thread::{self, Completion, UserStart};
 use crate::user_space::UserSpace;
-use crate::{error, heap, info, interrupts, keyboard, memory, screen, virtio_block, virtio_net};
+use crate::{error, info, interrupts, keyboard, screen, virtio_block, virtio_net};
 use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use ynot_abi::memory::Mapping;
 use ynot_abi::{
     Error, ExitStatus, MAX_POLL, NO_HANDLE, PROGRAM_END, PROGRAM_START, STACK_SIZE, STACK_TOP,
 };
@@ -47,28 +50,6 @@ static LIVE: AtomicUsize = AtomicUsize::new(0);
 impl Drop for Slot {
     fn drop(&mut self) {
         LIVE.fetch_sub(1, Ordering::Relaxed);
-    }
-}
-
-/// The right to copy a program file and to claim memory for it. Only one thread
-/// has it at a time, which bounds the memory for copies, and makes sure that
-/// free memory is not counted twice.
-struct Loading;
-
-static IS_LOADING: AtomicBool = AtomicBool::new(false);
-
-impl Loading {
-    fn begin() -> Self {
-        while IS_LOADING.swap(true, Ordering::Acquire) {
-            thread::yield_now();
-        }
-        Self
-    }
-}
-
-impl Drop for Loading {
-    fn drop(&mut self) {
-        IS_LOADING.store(false, Ordering::Release);
     }
 }
 
@@ -225,6 +206,10 @@ pub enum Object {
     Process(Child),
     /// The right to start programs.
     Launcher,
+    Memory {
+        memory: Arc<SharedMemory>,
+        writable: bool,
+    },
 }
 
 pub struct Process {
@@ -245,16 +230,12 @@ fn load_error(error: MapError) -> Error {
 }
 
 /// Builds the address space for a program file. Returns its entry point too.
-fn load(file: &[u8]) -> Result<(UserSpace, u64), Error> {
+fn load(file: &[u8], claim: &Claim) -> Result<(UserSpace, u64), Error> {
     let image = Image::parse(file, PROGRAM_START..PROGRAM_END).map_err(|_| Error::BadProgram)?;
-    // The kernel cannot do without memory, so what its heap may still need stays
-    // out of reach, with 4 MiB more for stacks, page tables and drivers.
     let pages = |segment: &Segment| segment.mem_size.div_ceil(PAGE_SIZE) as usize;
     let wanted =
         image.segments().iter().map(pages).sum::<usize>() + (STACK_SIZE / PAGE_SIZE) as usize;
-    if memory::stats().free < wanted + heap::frames_to_limit() + 1024 {
-        return Err(Error::OutOfMemory);
-    }
+    claim.check(wanted)?;
     let mut space = UserSpace::new().map_err(load_error)?;
     for segment in image.segments() {
         let access = Access {
@@ -288,11 +269,15 @@ fn start(
     give: impl FnOnce() -> Vec<Object>,
 ) -> Result<Child, Error> {
     let slot = Slot::take()?;
-    let loading = Loading::begin();
+    // Also bounds the memory for copies of program files to one at a time.
+    let claim = Claim::begin();
     let (space, entry) = match source {
         Source::Archive => {
             let archive = *PROGRAMS.lock();
-            load(archive.and_then(|a| a.find(name)).ok_or(Error::NotFound)?)?
+            load(
+                archive.and_then(|a| a.find(name)).ok_or(Error::NotFound)?,
+                &claim,
+            )?
         }
         Source::Memory {
             space,
@@ -304,10 +289,10 @@ fn start(
                 .map_err(|_| Error::OutOfMemory)?;
             copy.resize(length, 0);
             space.read(address, &mut copy)?;
-            load(&copy)?
+            load(&copy, &claim)?
         }
     };
-    drop(loading);
+    drop(claim);
     let fate = Arc::new(Fate {
         ended: Completion::new(),
         stopping: AtomicBool::new(false),
@@ -430,7 +415,7 @@ impl Process {
                     Ok(Object::Endpoint(end)) => end.channel.lock().poll(end.side, caller),
                     Ok(Object::Process(child)) => child.fate.ended.poll(caller),
                     // Using these fails at once.
-                    Ok(Object::Launcher) | Err(_) => true,
+                    Ok(Object::Launcher | Object::Memory { .. }) | Err(_) => true,
                 };
                 ready |= (is_ready as u64) << index;
             }
@@ -442,6 +427,50 @@ impl Process {
                 return 0;
             }
         }
+    }
+
+    fn insert(&self, object: Object) -> Result<u32, Error> {
+        // What does not fit is dropped once the lock is released.
+        let inserted = self.handles.lock().insert(object);
+        inserted.map_err(|_| Error::LimitReached)
+    }
+
+    pub fn create_memory(&self, bytes: usize) -> Result<u32, Error> {
+        if self.handles.lock().room() == 0 {
+            return Err(Error::LimitReached);
+        }
+        let memory = Arc::new(SharedMemory::new(bytes)?);
+        self.insert(Object::Memory {
+            memory,
+            writable: true,
+        })
+    }
+
+    fn memory(&self, handle: u32) -> Result<(Arc<SharedMemory>, bool), Error> {
+        match self.object(handle)? {
+            Object::Memory { memory, writable } => Ok((memory, writable)),
+            _ => Err(Error::BadHandle),
+        }
+    }
+
+    /// Another handle to the same memory, which allows only reading.
+    pub fn view_memory(&self, handle: u32) -> Result<u32, Error> {
+        let (memory, _) = self.memory(handle)?;
+        self.insert(Object::Memory {
+            memory,
+            writable: false,
+        })
+    }
+
+    pub fn map_memory(&self, handle: u32) -> Result<Mapping, Error> {
+        let (memory, writable) = self.memory(handle)?;
+        let pages = memory.frames().len();
+        let region = self.space.map_shared(memory, writable)?;
+        Ok(Mapping {
+            region,
+            pages,
+            writable,
+        })
     }
 
     pub fn close(&self, handle: u32) -> Result<(), Error> {

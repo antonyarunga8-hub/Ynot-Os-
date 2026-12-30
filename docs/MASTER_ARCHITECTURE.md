@@ -7,7 +7,7 @@ Only the lower layers exist today. The right-hand column is the honest state of 
 | Experience | Desktop, tablet and mobile shells, accessibility | Not started (M5, M7) |
 | Application platform | Runtime, SDK, packages, permissions | Not started (M6) |
 | System services | Files, network, audio, display, input, power, identity | Read-only files, basic networking and a text console (M4). The rest is not started |
-| Kernel | Memory, scheduling, processes, IPC, drivers | Boot, exceptions, memory management, timer, threads, processes, channels, device discovery, keyboard, disk, network and text screen drivers |
+| Kernel | Memory, scheduling, processes, IPC, drivers | Boot, exceptions, memory management, timer, threads, processes, channels, shared memory, device discovery, keyboard, disk, network and text screen drivers |
 | Architecture layer | CPU-specific entry, paging, interrupts | x86-64 only |
 | Boot loader | Load, map and enter the kernel | Working on UEFI |
 

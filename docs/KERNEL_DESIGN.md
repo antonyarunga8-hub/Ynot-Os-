@@ -4,7 +4,7 @@
 
 | Range | Use | Permissions |
 |---|---|---|
-| Lower half | The running program: code and data from `0x40_0000`, a 64 KiB stack ending at `0x7FFF_FFF0_0000` | Per segment, never both writable and executable |
+| Lower half | The running program: code and data from `0x40_0000`, shared memory from `0x100_0000_0000`, a 64 KiB stack ending at `0x7FFF_FFF0_0000` | Per segment, never both writable and executable |
 | `0xFFFF_8000_0000_0000` + physical address | Direct map of physical memory, without the kernel image | Read, write, no execute |
 | `0xFFFF_C000_0000_0000` and up | Device registers, uncached, with unmapped gaps | Read, write, no execute |
 | `0xFFFF_D000_0000_0000`, 64 MiB at most | Kernel heap | Read, write, no execute |
@@ -85,7 +85,7 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 ### System calls (`syscall.rs`, `abi`)
 
 - Programs use `int 0x80`. Entry goes through the same path as exceptions, on the thread's own kernel stack, with interrupts on during the call.
-- There are thirteen calls: exit, log, channel, send, receive, close, start, load, wait, stop, poll, try-send and time. The `abi` crate documents them. They are not stable.
+- There are seventeen calls: exit, log, channel, send, receive, close, start, load, wait, stop, poll, try-send, time, and four for shared memory. The `abi` crate documents them. They are not stable.
 - **Invariant:** a program can act only on objects it holds a handle to. Starting programs needs a launcher handle, which only `init` receives. Writing to the log is the one exception, for debugging.
 - Log text from programs is limited to printable ASCII and labelled with the program's name, so it cannot imitate the kernel.
 
@@ -98,6 +98,15 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - **Invariant:** a channel end that is on its way in a message has no handles in its own inbox. So ends cannot form a circle that nobody can reach, and closing one never goes more than one level deep.
 - At most one handle waits in each direction. With the limits on messages and handles, that bounds what programs can make the kernel store.
 - `poll` waits for up to 64 channels and processes, and reports every one that is ready. A process is ready once it has ended. It can wait with a time limit, which counts in timer ticks of 10 ms.
+
+### Shared memory (`shared_memory.rs`, `claim.rs`, `user_space.rs`)
+
+- Memory that a program creates, maps and gives to others through a handle ([ADR 0017](DECISIONS/0017-shared-memory.md)). A handle allows writing, or only reading.
+- **Invariant:** it is released only when no handle and no mapping is left. An address space removes its shared mappings before it frees its own pages.
+- **Invariant:** it is never executable, starts as zeros, and has unmapped memory after it.
+- The kernel tells whoever maps it how large it is and whether it is writable, so nobody has to believe the sender.
+- Only one thread at a time claims memory for programs, so free memory is not counted twice.
+- Limits: 16 MiB each, 32 mappings for each program, and half of all memory, or 1 GiB if that is less, in total.
 
 ### File service (`user/fs`, `user/programs/src/bin/files.rs`)
 
@@ -160,7 +169,7 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - The limit on open files is shared by every client, so one program can use it up.
 - Every read is copied three times and carries at most 1016 bytes, and the file service has no cache apart from the last sector.
 - Stopping a process does not stop the ones it started, and `init` ending does not end the others. If nobody holds a handle to a process, it can no longer be stopped.
-- Processes have one thread, cannot ask for more memory and cannot share any.
+- Processes have one thread, and cannot ask for more private memory. One program can use up the shared memory of all.
 - If the kernel heap runs out during a system call, the kernel panics. The limits above keep programs from causing that, but the calls should fail instead.
 - Empty kernel page tables are not freed, and the heap never shrinks.
 - The timer needs the legacy PC timer for calibration. Some recent machines may not have a working one.

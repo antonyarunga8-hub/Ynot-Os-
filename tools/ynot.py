@@ -31,7 +31,8 @@ LOADER_TARGET = "x86_64-unknown-uefi"
 # Needed before the system volume can be read, so in the boot image.
 BOOT_PROGRAMS = ["init", "files"]
 VOLUME_PROGRAMS = ["console", "echo", "network", "primes"]
-TEST_PROGRAMS = ["isolation", "attack", "hardware", "storage", "reader", "stopping", "netcheck"]
+TEST_PROGRAMS = ["isolation", "attack", "hardware", "storage", "reader", "stopping", "netcheck",
+                 "sharing"]
 READY = "boot: boot sequence complete"
 EXIT_SUCCESS, EXIT_FAILURE = 33, 35  # see kernel/arch/x86_64/src/qemu.rs
 
@@ -121,6 +122,12 @@ class Binaries:
             "init": self.programs["stopping"],
             "attack": self.programs["attack"],
             "echo": self.programs["echo"],
+        })
+
+    def sharing_archive(self) -> bytes:
+        return build_archive({
+            "init": self.programs["sharing"],
+            "attack": self.programs["attack"],
         })
 
     def network_archive(self) -> bytes:
@@ -482,7 +489,7 @@ CONSOLE_SESSION = (
     ("attack was stopped\n> _", "exit\n"),
 )
 FORBIDDEN = [UNFINISHED, "NOT STOPPED", "ISOLATION FAILED", "HARDWARE FAILED", "STORAGE FAILED", "STOPPING FAILED",
-             "NETWORK FAILED", "PEER FAILED", "network: not available", "[peer ] a ",
+             "SHARING FAILED", "NETWORK FAILED", "PEER FAILED", "network: not available", "[peer ] a ",
              "keyboard: not available",
              "disk: not available", "disk: stopped", "interrupts are not available",
              "\n[info ] boot: forged"]
@@ -600,6 +607,15 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
     for cpu in ("qemu64", "max"):
         case(f"stopping programs, {cpu}", kernel, "exit=qemu", EXIT_SUCCESS, stopped, cpu=cpu,
              archive=binaries.stopping_archive())
+    shared = ["[user ] init: sharing test passed", "'attack' caused exception 14 (page fault)",
+              "init finished", READY]
+    for cpu in ("qemu64", "max"):
+        case(f"sharing memory, {cpu}", kernel, "exit=qemu", EXIT_SUCCESS, shared, cpu=cpu,
+             archive=binaries.sharing_archive())
+    case("sharing memory, little of it", kernel, "exit=qemu", EXIT_SUCCESS, shared,
+         memory="128M", archive=binaries.sharing_archive())
+    case("sharing memory without losing any", faulty, "exit=qemu stress=processes", EXIT_SUCCESS,
+         shared + ["stress test passed (20 runs)"], archive=binaries.sharing_archive())
     case("stopping programs without losing memory", faulty, "exit=qemu stress=processes",
          EXIT_SUCCESS, stopped + ["stress test passed (20 runs)"],
          archive=binaries.stopping_archive())
@@ -817,6 +833,7 @@ def reproducible() -> Binaries:
             image += system_volume(binaries) + binaries.test_archive()
             image += binaries.hardware_archive() + binaries.storage_archive()
             image += binaries.stopping_archive() + binaries.network_archive()
+            image += binaries.sharing_archive()
             digests.append(hashlib.sha256(image).hexdigest())
     if digests[0] != digests[1]:
         raise ToolError(f"builds differ: {digests[0]} and {digests[1]}")

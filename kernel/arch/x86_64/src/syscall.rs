@@ -6,6 +6,7 @@ use crate::{cpu, interrupts, log};
 use alloc::boxed::Box;
 use alloc::vec;
 use core::fmt::{self, Write};
+use ynot_abi::memory::{MAX_MEMORY, region_at};
 use ynot_abi::{
     Error, ExitStatus, FOREVER, MAX_LOG, MAX_MESSAGE, MAX_NAME, MAX_POLL, MAX_PROGRAM, ProgramFile,
     call,
@@ -148,6 +149,14 @@ fn perform(process: &Process, number: u64, [a, b, c, d]: [u64; 4]) -> Result<u64
         call::WAIT => Ok(process.wait_for(handle(a)?)?.encode()),
         call::STOP => process.stop(handle(a)?).map(|()| 0),
         call::TIME => Ok(interrupts::ticks() * MS_PER_TICK),
+        call::MEMORY => Ok(process.create_memory(length(a, MAX_MEMORY)?)? as u64),
+        call::VIEW => Ok(process.view_memory(handle(a)?)? as u64),
+        call::MAP => Ok(process.map_memory(handle(a)?)?.encode()),
+        call::UNMAP => {
+            let region = region_at(a).ok_or(Error::BadAddress)?;
+            process.space.unmap_shared(region)?;
+            Ok(0)
+        }
         _ => Err(Error::UnknownCall),
     }
 }
