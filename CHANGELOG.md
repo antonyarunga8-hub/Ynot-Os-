@@ -28,7 +28,9 @@
 - A read-only volume format with a checksum in every sector, and a file service that runs as an isolated program.
 - Loading programs from the system volume. The boot image now holds only `init` and the file service.
 - Stopping a program from outside, whatever it is doing.
-- Architecture documentation and decision records 0001 to 0013.
+- A text console: list and show files, run programs, and stop them with Ctrl+C.
+- A sample program, `primes`.
+- Architecture documentation and decision records 0001 to 0014.
 
 ### Security
 

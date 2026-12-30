@@ -55,7 +55,7 @@ A program cannot refuse to be stopped. A third test image stops programs while t
 
 ## What is not enforced
 
-- **Volumes are not authenticated.** Their checksums detect accidents. Anyone who can write to the disk can replace its contents and the checksums too, **including the programs on it**. Those still get only the handles that `init` gives them.
+- **Volumes are not authenticated.** Their checksums detect accidents. Anyone who can write to the disk can replace its contents and the checksums too, **including the programs on it**. One of them is the console, which gets the keyboard, the screen and the right to start programs. The kernel itself still limits it like any program.
 - **No verified boot.** Anyone who can write to the boot partition can replace the kernel or its command line. The parser checks that a kernel is well formed, not that it is authentic.
 - No permissions beyond handles, no users, and no resource accounting apart from fixed limits. A program can use as much processor time as the scheduler gives it.
 - `SGDT` and similar instructions reveal kernel addresses to programs on processors without UMIP.
@@ -65,6 +65,7 @@ A program cannot refuse to be stopped. A third test image stops programs while t
 - **No mitigations for speculative-execution attacks.** The kernel stays mapped while programs run, so on processors with flaws such as Meltdown a program could read all memory.
 - No IOMMU protection against malicious devices. A device, or a bug in a driver, can write to any memory.
 - Drivers run in the kernel and are trusted completely.
+- **No login.** Whoever is at the keyboard can read the whole volume and run every program on it.
 - No encryption, user identity, secure update or audit log.
 
 ## Threat model

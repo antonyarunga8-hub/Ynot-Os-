@@ -20,6 +20,7 @@ mod memory;
 mod paging;
 mod process;
 mod qemu;
+mod screen;
 mod serial;
 mod stack;
 mod sync;
@@ -266,6 +267,7 @@ fn boot_memory(info: &BootInfo, regions: &[MemoryRegion]) {
 fn panic(panic: &core::panic::PanicInfo<'_>) -> ! {
     // Nothing else may run once the kernel's state is in doubt.
     cpu::disable_interrupts();
+    log::reclaim_screen();
     match panic.location() {
         Some(l) => error!("panic", "KERNEL PANIC at {}:{}", l.file(), l.line()),
         None => error!("panic", "KERNEL PANIC"),

@@ -105,8 +105,8 @@ pub fn receive_handle(
     Ok((&buffer[..value as u32 as usize], given))
 }
 
-/// Waits until receiving from one of the handles would not wait. Returns a bit
-/// for each that is ready.
+/// Waits until a channel has something to receive or is closed, or a process has
+/// ended. Returns a bit for each handle that is ready. Bad handles always are.
 pub fn poll(handles: &[Handle]) -> Result<u64, Error> {
     let (address, count) = (handles.as_ptr() as u64, handles.len() as u64);
     checked(call::POLL, [address, count, 0, 0])
@@ -154,21 +154,30 @@ pub fn stop(process: Handle) -> Result<(), Error> {
     checked(call::STOP, [process.0 as u64, 0, 0, 0]).map(drop)
 }
 
-/// A log line under construction. Text that does not fit is dropped.
+/// A line of text. What does not fit is dropped.
 pub struct Line {
     text: [u8; MAX_LOG],
     length: usize,
 }
 
 impl Line {
-    pub fn print(arguments: fmt::Arguments<'_>) {
+    pub fn new(arguments: fmt::Arguments<'_>) -> Self {
         let mut line = Self {
             text: [0; MAX_LOG],
             length: 0,
         };
-        // Both failures only mean that there is less to read in the log.
+        // Failing only means that there is less to read.
         let _ = line.write_fmt(arguments);
-        let text = core::str::from_utf8(&line.text[..line.length]);
+        line
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.text[..self.length]
+    }
+
+    pub fn print(arguments: fmt::Arguments<'_>) {
+        let line = Self::new(arguments);
+        let text = core::str::from_utf8(line.as_bytes());
         let _ = log(text.unwrap_or("(unprintable)"));
     }
 }

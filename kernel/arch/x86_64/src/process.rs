@@ -3,7 +3,7 @@
 use crate::sync::KernelLock;
 use crate::thread::{self, Completion, UserStart};
 use crate::user_space::UserSpace;
-use crate::{error, heap, info, keyboard, memory, virtio_block};
+use crate::{error, heap, info, keyboard, memory, screen, virtio_block};
 use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -402,21 +402,22 @@ impl Process {
         Ok((message.data, given.map_err(|_| Error::LimitReached)?))
     }
 
-    /// Waits until receiving from one of the handles would not wait. Returns a
-    /// bit for each that is ready, or zero if there are no handles.
+    /// Waits until a channel has something to receive, or a process has ended.
+    /// Returns a bit for each that is ready, or zero if there are no handles.
     pub fn poll(&self, handles: impl Iterator<Item = u32>) -> u64 {
-        let ends: Vec<_> = handles.map(|handle| self.endpoint(handle)).collect();
-        if ends.is_empty() {
+        let objects: Vec<_> = handles.map(|handle| self.object(handle)).collect();
+        if objects.is_empty() {
             return 0;
         }
         loop {
             let caller = thread::current();
             let mut ready = 0;
-            for (index, end) in ends.iter().enumerate() {
-                let is_ready = match end {
-                    Ok(end) => end.channel.lock().poll(end.side, caller),
-                    // Receiving fails at once.
-                    Err(_) => true,
+            for (index, object) in objects.iter().enumerate() {
+                let is_ready = match object {
+                    Ok(Object::Endpoint(end)) => end.channel.lock().poll(end.side, caller),
+                    Ok(Object::Process(child)) => child.fate.ended.poll(caller),
+                    // Using these fails at once.
+                    Ok(Object::Launcher) | Err(_) => true,
                 };
                 ready |= (is_ready as u64) << index;
             }
@@ -522,6 +523,7 @@ pub fn run_init() -> Result<ExitStatus, Error> {
         Object::Launcher,
         connect("keyboard", keyboard::serve)?,
         connect("disk", virtio_block::serve)?,
+        connect("screen", screen::serve)?,
     ]);
     let name = Name::new(b"init").ok_or(Error::NotFound)?;
     Ok(start(name, Source::Archive, || handles)?.fate.ended.wait())

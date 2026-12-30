@@ -2,6 +2,7 @@
 
 use crate::font::{self, GLYPH_HEIGHT, GLYPH_WIDTH};
 use core::fmt;
+use ynot_abi::devices::screen;
 
 const MAX_COLUMNS: usize = 200;
 const MAX_ROWS: usize = 120;
@@ -45,6 +46,8 @@ pub struct Console<S> {
     row: usize,
     /// What is on screen, so scrolling never reads slow framebuffer memory.
     cells: [[u8; MAX_COLUMNS]; MAX_ROWS],
+    /// The row continues the one above it.
+    continues: [bool; MAX_ROWS],
 }
 
 impl<S: Surface> Console<S> {
@@ -69,6 +72,7 @@ impl<S: Surface> Console<S> {
             column: 0,
             row: 0,
             cells: [[b' '; MAX_COLUMNS]; MAX_ROWS],
+            continues: [false; MAX_ROWS],
         })
     }
 
@@ -92,12 +96,16 @@ impl<S: Surface> Console<S> {
         }
     }
 
-    fn newline(&mut self) {
+    /// `continues` is whether the line goes on, for lack of room.
+    fn newline(&mut self, continues: bool) {
         self.column = 0;
         if self.row + 1 < self.rows {
             self.row += 1;
+            self.continues[self.row] = continues;
             return;
         }
+        self.continues.copy_within(1..self.rows, 0);
+        self.continues[self.row] = continues;
         for row in 0..self.rows {
             for column in 0..self.columns {
                 let below = if row + 1 < self.rows {
@@ -112,10 +120,10 @@ impl<S: Surface> Console<S> {
 
     fn put(&mut self, character: char) {
         if character == '\n' {
-            return self.newline();
+            return self.newline(false);
         }
         if self.column == self.columns {
-            self.newline();
+            self.newline(true);
         }
         let byte = match character {
             ' '..='~' => character as u8,
@@ -123,6 +131,47 @@ impl<S: Surface> Console<S> {
         };
         self.set_cell(self.column, self.row, byte);
         self.column += 1;
+    }
+
+    /// Removes the last character of the current line, across rows if need be.
+    fn erase(&mut self) {
+        if self.column == 0 && self.row > 0 && self.continues[self.row] {
+            self.row -= 1;
+            self.column = self.columns;
+        }
+        if self.column > 0 {
+            self.column -= 1;
+            self.set_cell(self.column, self.row, b' ');
+        }
+    }
+
+    fn clear(&mut self) {
+        for row in 0..self.rows {
+            for column in 0..self.columns {
+                self.set_cell(column, row, b' ');
+            }
+        }
+        (self.column, self.row) = (0, 0);
+        self.continues = [false; MAX_ROWS];
+    }
+
+    /// Text from a program, which can also erase and clear.
+    pub fn write_text(&mut self, text: &[u8]) {
+        for byte in text {
+            match *byte {
+                screen::ERASE => self.erase(),
+                screen::CLEAR => self.clear(),
+                byte if byte.is_ascii() => self.put(byte as char),
+                _ => self.put('?'),
+            }
+        }
+    }
+
+    /// Starts a new line, unless the current one is empty.
+    pub fn finish_line(&mut self) {
+        if self.column > 0 {
+            self.newline(false);
+        }
     }
 }
 
@@ -201,6 +250,37 @@ mod tests {
         fresh.write_str("A\nB\nC").unwrap();
         assert!(scrolled.surface.lit == fresh.surface.lit);
         assert!(fresh.surface.lit.contains(&true));
+    }
+
+    #[test]
+    fn programs_can_erase_and_clear() {
+        let mut c = small();
+        c.write_text(b"ab\ncd\x08\x08\x08\x08e");
+        // Erasing stops at the start of the line.
+        assert_eq!([line(&c, 0), line(&c, 1)], ["ab", "e"]);
+        c.write_text(b"\x0Cxy\xFF\x1B\r");
+        assert_eq!([line(&c, 0), line(&c, 1)], ["xy???", ""]);
+        c.finish_line();
+        c.finish_line();
+        c.write_text(b"z");
+        assert_eq!(line(&c, 1), "z");
+    }
+
+    #[test]
+    fn erasing_goes_back_over_wrapped_rows() {
+        let mut c = small();
+        // The second line wraps, and scrolls the first one away.
+        c.write_text(b"first\n0123456789abcdefghijABCDE");
+        assert_eq!([line(&c, 0), line(&c, 2)], ["0123456789", "ABCDE"]);
+        c.write_text(&[8; 24]);
+        assert_eq!([line(&c, 0), line(&c, 1), line(&c, 2)], ["0", "", ""]);
+        c.write_text(&[8; 24]);
+        c.write_text(b"x");
+        assert_eq!(line(&c, 0), "x");
+        // A fresh screen looks the same, so nothing was left behind.
+        let mut fresh = small();
+        fresh.write_text(b"x");
+        assert!(c.surface.lit == fresh.surface.lit);
     }
 
     #[test]

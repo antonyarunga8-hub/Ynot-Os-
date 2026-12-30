@@ -94,6 +94,11 @@ fn attack(channel: Handle, seed: u8, name: &str) -> u32 {
                 let _ = close(Handle(999));
             },
             "send-forever" => while send(channel, b"more").is_ok() {},
+            // Tries to clear the screen and to erase what others wrote.
+            "draw" => {
+                let _ = send(channel, b"\x0C\x08\x08drawn\x1B[2J");
+                return 0;
+            }
             "poll-forever" => drop(poll(&[channel])),
             "wait-forever" => return with_process(channel, |p| wait(p).map(drop)),
             "stop-self" => return with_process(channel, stop),

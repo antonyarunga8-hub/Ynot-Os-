@@ -1,5 +1,6 @@
 //! The first program. It starts the file service, shows what is on the system
-//! volume, loads a program from there, checks that they can talk, and ends.
+//! volume, loads a program from there and checks that they can talk. Then it
+//! starts the console, and ends when the console does.
 #![no_std]
 #![no_main]
 
@@ -7,8 +8,8 @@ use core::ptr::addr_of_mut;
 use ynot_user::abi::devices::init;
 use ynot_user::abi::files::{FileError, Kind, MAX_FILE_NAME};
 use ynot_user::abi::{Error, ExitStatus};
-use ynot_user::files::{entry, load_program, mount, read_start};
-use ynot_user::{Handle, channel, close, print, receive, send, start, wait};
+use ynot_user::files::{entry, load_program, mount, open, read_start};
+use ynot_user::{Handle, channel, close, print, receive, send, send_handle, start, wait};
 
 ynot_user::program!(main);
 
@@ -38,7 +39,10 @@ fn run(launcher: Handle) -> Result<bool, Error> {
     let service = start(launcher, "files", Some(theirs))?;
     let mut good = true;
     match mount(root, Handle(init::DISK)).and_then(|()| show(root)) {
-        Ok(()) => good = talk_to_echo(launcher, root)?,
+        Ok(()) => {
+            good = talk_to_echo(launcher, root)?;
+            run_console(launcher, root)?;
+        }
         Err(problem) => print!("no system volume: {problem:?}"),
     }
     close(root)?;
@@ -64,7 +68,8 @@ fn show(root: Handle) -> Result<(), FileError> {
 }
 
 fn talk_to_echo(launcher: Handle, root: Handle) -> Result<bool, Error> {
-    // SAFETY: this program has one thread, and this is the only reference.
+    // SAFETY: this program has one thread, and no other reference exists while
+    // this one is used.
     let buffer = unsafe { &mut *addr_of_mut!(PROGRAM) };
     let (ours, theirs) = channel()?;
     let echo = match load_program(launcher, root, "programs/echo", "echo", buffer, theirs) {
@@ -86,4 +91,47 @@ fn talk_to_echo(launcher: Handle, root: Handle) -> Result<bool, Error> {
     close(ours)?;
     print!("echo service answered {} messages", MESSAGES.len());
     Ok(wait(echo)? == ExitStatus::Exited(0))
+}
+
+/// Gives the console everything that a person at the keyboard may use, and waits
+/// for it to end.
+fn run_console(launcher: Handle, root: Handle) -> Result<(), Error> {
+    // SAFETY: as in `talk_to_echo`.
+    let buffer = unsafe { &mut *addr_of_mut!(PROGRAM) };
+    // Its own handle, because `run` closes the other one.
+    let directory = match open(root, "") {
+        Ok(directory) => directory,
+        Err(problem) => {
+            print!("the console cannot have the volume: {problem:?}");
+            return Ok(());
+        }
+    };
+    let (ours, theirs) = channel()?;
+    let path = "programs/console";
+    let console = match load_program(launcher, root, path, "console", buffer, theirs) {
+        Ok(console) => console,
+        Err(problem) => {
+            print!("the console could not be loaded: {problem:?}");
+            close(directory)?;
+            close(ours)?;
+            return close(theirs);
+        }
+    };
+    let handles = [
+        launcher,
+        Handle(init::KEYBOARD),
+        Handle(init::SCREEN),
+        directory,
+    ];
+    for handle in handles {
+        // Fails only if the console has ended, which is reported below.
+        if send_handle(ours, b"", handle).is_err() {
+            close(handle)?;
+        }
+    }
+    let status = wait(console)?;
+    if status != ExitStatus::Exited(0) {
+        print!("the console ended: {status:?}");
+    }
+    close(ours)
 }

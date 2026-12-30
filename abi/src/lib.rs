@@ -44,8 +44,9 @@ pub mod call {
     /// [`ExitStatus`]: super::ExitStatus
     pub const WAIT: u64 = 7;
     /// (address of 32-bit handles, count) -> a bit for each that is ready. Waits
-    /// until one is. A handle is ready if receiving from it would not wait,
-    /// which includes failing at once.
+    /// until one is. A channel is ready if receiving from it would not wait, and
+    /// a process once it has ended. A bad handle counts as ready too, so adding
+    /// one makes this return at once.
     pub const POLL: u64 = 8;
     /// As [`SEND`], but fails instead of waiting.
     pub const TRY_SEND: u64 = 9;

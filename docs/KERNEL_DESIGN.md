@@ -97,7 +97,7 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - A message can carry one handle, which moves to the receiver. If sending fails, the sender keeps it ([ADR 0010](DECISIONS/0010-handles-in-messages.md)).
 - **Invariant:** a channel end that is on its way in a message has no handles in its own inbox. So ends cannot form a circle that nobody can reach, and closing one never goes more than one level deep.
 - At most one handle waits in each direction. With the limits on messages and handles, that bounds what programs can make the kernel store.
-- `poll` waits for up to 64 channels and reports every one that is ready.
+- `poll` waits for up to 64 channels and processes, and reports every one that is ready. A process is ready once it has ended.
 
 ### File service (`user/fs`, `user/programs/src/bin/files.rs`)
 
@@ -106,6 +106,13 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - **Invariant:** the service never waits for a client. One that does not read its answers is dropped, and handles that nobody asked for are closed.
 - **Failure:** a damaged sector gives an error for that request only. A disk without a volume, or with a damaged header, is refused.
 - It ends once every client has gone. Up to 60 files and directories can be open at once.
+
+### Console (`user/console`, `user/programs/src/bin/console.rs`)
+
+- An ordinary program on the system volume ([ADR 0014](DECISIONS/0014-text-console.md)). `init` starts it and gives it the launcher, the keyboard, the screen and the root directory.
+- **Invariant:** a program that it runs gets one channel and nothing else, so it cannot read files, see keys meant for others or draw on the screen itself.
+- **Invariant:** text from a program or a file loses its control characters before it is shown.
+- After every line of output it looks at the keyboard, so Ctrl+C works however much a program writes.
 
 ### Device discovery (`acpi.rs`, `pci.rs`, `devices.rs`)
 
@@ -122,6 +129,7 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - Older devices interrupt through the I/O APIC. PCI devices use MSI-X, because routing their older interrupt lines would need an ACPI interpreter.
 - **Failure:** a device that is missing or misbehaves at boot is logged, and the system runs without it. A disk that does not finish a request within five seconds is reset, so that it cannot write to memory later, and its channel closes.
 - Keys arrive with their position and their character on a US keyboard. If nobody reads them, the kernel keeps 64 bytes and drops the rest.
+- The text screen (`screen.rs`) draws printable ASCII, and can erase the last character and clear. The kernel log leaves the screen while a program uses it. A crash report takes the screen back, unless the crash happened while drawing.
 - The disk is read-only, handles one request at a time, and returns at most 1 KiB for each.
 
 ### Locks (`sync.rs`)
@@ -149,6 +157,7 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - ACPI tables are copied when they are read, but the originals are not reclaimed.
 - Only the first 256 bytes of PCI configuration space are reachable. That is enough for the drivers planned so far.
 - A driver serves one program at a time. Only the first virtio disk is used, and the disk that the system starts from has no driver.
+- The console runs one program at a time, and cannot give it files or arguments. It has no history, and output that has scrolled away is gone.
 - Only US keyboard layout. No mouse, and no USB apart from keyboards that firmware presents as PS/2.
 - Only one processor is used, however many ACPI reports.
 - Processors that start in five-level paging mode are refused.

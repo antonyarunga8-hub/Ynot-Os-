@@ -8,7 +8,7 @@ A milestone is complete only when it meets the [definition of done](../CONTRIBUT
 | M1 Boot | Kernel boots in QEMU and produces diagnostics | Merged, working in QEMU. **Open:** tag |
 | M2 Kernel foundations | Memory and exception tests pass reliably | Merged, working in QEMU. **Open:** tag |
 | M3 Processes | Isolated tasks run and communicate | Merged, working in QEMU: threads, isolated programs, system calls and channels. **Open:** tag |
-| M4 System services | Services run on virtual hardware | Started: keyboard and read-only disk drivers, a read-only file service, and programs loaded from it |
+| M4 System services | Services run on virtual hardware | Started: keyboard and read-only disk drivers, a read-only file service, programs loaded from it, and a text console |
 | M5 Graphics and desktop | Interactive desktop | Not started |
 | M6 Application ecosystem | Independently built applications install and run | Not started |
 | M7 Universal architecture | ARM64 build and adaptive interface | Not started |
@@ -17,8 +17,7 @@ A milestone is complete only when it meets the [definition of done](../CONTRIBUT
 
 ## Next: the rest of M4
 
-1. A simple text console, to use the keyboard for something.
-2. A review of M4 against its exit gate.
+A review of M4 against its exit gate.
 
 Writable storage needs its own [decision](DECISIONS/0011-read-only-volumes.md#consequences), and comes after these.
 

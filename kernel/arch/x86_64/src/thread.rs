@@ -278,6 +278,16 @@ impl<T: Copy> Completion<T> {
         }
     }
 
+    /// Whether the result is there. If not, `caller` is woken when it is.
+    pub fn poll(&self, caller: ThreadId) -> bool {
+        let mut state = self.0.lock();
+        let ready = state.0.is_some();
+        if !ready {
+            state.1 = Some(caller);
+        }
+        ready
+    }
+
     /// For kernel threads.
     pub fn wait(&self) -> T {
         self.wait_for_program()

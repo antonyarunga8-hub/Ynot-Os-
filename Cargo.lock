@@ -11,6 +11,13 @@ name = "ynot-boot-protocol"
 version = "0.1.0"
 
 [[package]]
+name = "ynot-console"
+version = "0.1.0"
+dependencies = [
+ "ynot-abi",
+]
+
+[[package]]
 name = "ynot-elf"
 version = "0.1.0"
 
@@ -51,6 +58,7 @@ dependencies = [
 name = "ynot-programs"
 version = "0.1.0"
 dependencies = [
+ "ynot-console",
  "ynot-fs",
  "ynot-user",
 ]

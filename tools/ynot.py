@@ -29,7 +29,7 @@ KERNEL_TARGET = "x86_64-unknown-none"
 LOADER_TARGET = "x86_64-unknown-uefi"
 # Needed before the system volume can be read, so in the boot image.
 BOOT_PROGRAMS = ["init", "files"]
-VOLUME_PROGRAMS = ["echo"]
+VOLUME_PROGRAMS = ["console", "echo", "primes"]
 TEST_PROGRAMS = ["isolation", "attack", "hardware", "storage", "reader", "stopping"]
 READY = "boot: boot sequence complete"
 EXIT_SUCCESS, EXIT_FAILURE = 33, 35  # see kernel/arch/x86_64/src/qemu.rs
@@ -207,13 +207,19 @@ def quote(path: Path) -> str:
 
 
 def boot(image: bytes, cpu: str, memory: str, machine: str = "q35", until: str | None = None,
-         timeout: float = 120, devices: tuple[str, ...] = (),
-         disk: bytes | None = None, typing: tuple[str, str] | None = None,
-         ) -> tuple[int | None, str]:
+         timeout: float = 240, devices: tuple[str, ...] = (),
+         disk: bytes | None = None, steps: tuple[tuple[str, str], ...] = (),
+         capture: Path | None = None) -> tuple[int | None, str]:
     """Boots an image headless. Returns (exit status, serial output).
 
-    `disk` is attached as a virtio disk. `typing` is a text to wait for and the
-    keys to press then, as QEMU key names with combinations joined by "-".
+    `disk` is attached as a virtio disk. Each of the `steps` is a text to wait
+    for, and what to do then: type a text (see `press_keys`), or one of the
+    actions below. The text must appear on the screen or, if it starts with
+    "serial:", on the serial port after the last such text. What the screen
+    showed is added to the output.
+
+    STOP ends the test, and NMI makes the kernel report a fatal exception.
+    `capture` is where to save a picture of the screen at STOP.
 
     With `until`, stops as soon as that text appears; the status is then None.
     A timeout also gives None.
@@ -227,7 +233,8 @@ def boot(image: bytes, cpu: str, memory: str, machine: str = "q35", until: str |
         if disk is not None:
             (work / "extra.img").write_bytes(disk)
             command += disk_options(work / "extra.img")
-        if typing:
+        monitor, position, seen, screen = None, 0, "", ""
+        if steps:
             port = free_port()
             command += ["-qmp", f"tcp:127.0.0.1:{port},server=on,wait=off"]
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL)
@@ -236,15 +243,39 @@ def boot(image: bytes, cpu: str, memory: str, machine: str = "q35", until: str |
             while process.poll() is None and time.monotonic() < deadline:
                 if until and until in read_serial(serial):
                     break
-                if typing and typing[0] in read_serial(serial):
-                    press_keys(Monitor(port), typing[1])
-                    typing = None
+                if steps:
+                    wanted, action = steps[0]
+                    monitor = monitor or Monitor(port)
+                    if wanted.startswith("serial:"):
+                        wanted = wanted.removeprefix("serial:")
+                        found = read_serial(serial).find(wanted, position)
+                        position = max(position, found + len(wanted) if found >= 0 else 0)
+                    else:
+                        text = read_screen(monitor, work / "screen.ppm")
+                        found = text.find(wanted)
+                        screen = f"--- screen ---\n{text}\n"
+                        seen += screen if found >= 0 else ""
+                    if found >= 0:
+                        steps = steps[1:]
+                        if action == STOP:
+                            if capture:
+                                monitor.execute("screendump", filename=str(capture), format="png")
+                            break
+                        if action == NMI:
+                            monitor.execute("inject-nmi")
+                        else:
+                            press_keys(monitor, action)
+                        continue
                 time.sleep(0.1)
             status = process.poll()
         finally:
+            if monitor:
+                monitor.connection.close()
             process.kill()
             process.wait()
-        return status, read_serial(serial)
+        if steps:
+            seen += f"{UNFINISHED}: {steps[0][0]!r}. Last screen: ---\n{screen}"
+        return status, read_serial(serial) + seen
 
 
 def free_port() -> int:
@@ -253,11 +284,47 @@ def free_port() -> int:
         return probe.getsockname()[1]
 
 
-def press_keys(monitor: "Monitor", keys: str) -> None:
-    for combination in keys.split():
+STOP, NMI = "<stop>", "<nmi>"
+UNFINISHED = "--- never seen"
+KEY_NAMES = {" ": "spc", "\n": "ret", "\b": "backspace", "/": "slash", ".": "dot",
+             "-": "minus", "!": "shift-1", "\x03": "ctrl-c"}
+
+
+def press_keys(monitor: "Monitor", text: str) -> None:
+    """Presses the keys of a US keyboard that give this text."""
+    for character in text:
+        combination = KEY_NAMES.get(character, character)
+        if character.isupper():
+            combination = "shift-" + character.lower()
         monitor.execute("send-key", keys=[{"type": "qcode", "data": key}
                                           for key in combination.split("-")])
         time.sleep(0.2)  # QEMU holds each key for a tenth of a second
+
+
+def read_screen(monitor: "Monitor", picture: Path) -> str:
+    """The text on the emulated display, read from its pixels.
+
+    Knows the layout and the font of kernel/core/src/console.rs. Returns nothing
+    before the kernel has drawn anything.
+    """
+    monitor.execute("screendump", filename=str(picture))
+    kind, size, _, pixels = picture.read_bytes().split(b"\n", 3)
+    width, height = map(int, size.split())
+    if kind != b"P6" or width < 1000:
+        return ""
+    font = {}
+    source = (ROOT / "kernel/core/src/font.rs").read_text(encoding="utf-8")
+    for code, row in enumerate(re.findall(r"^    \[((?:0x[0-9A-F]{2}(?:, )?){7})\]", source, re.M)):
+        font[tuple(int(bits, 16) for bits in row.split(", "))] = chr(0x20 + code)
+    lines = []
+    for top in range(8, height - 8 - 19, 20):
+        line = ""
+        for left in range(8, width - 8 - 11, 12):
+            glyph = tuple(sum((pixels[3 * ((top + 2 * y) * width + left + 2 * x)] > 128) << (4 - x)
+                              for x in range(5)) for y in range(7))
+            line += font.get(glyph, "\N{REPLACEMENT CHARACTER}")
+        lines.append(line.rstrip())
+    return "\n".join(lines).rstrip()
 
 
 def disk_pattern(sectors: int) -> bytes:
@@ -334,10 +401,11 @@ BOOTED = [
 
 HEALTHY = BOOTED + [
     "[user ] init: volume: about/, 1 entries",
-    "[user ] init: volume: programs/, 1 entries",
+    "[user ] init: volume: programs/, 3 entries",
     "[user ] init: volume: welcome.txt, 83 bytes",
     "[user ] init: Welcome to Ynot OS.",
     "[user ] init: echo service answered 3 messages",
+    "[user ] console: ready",
 ]
 ISOLATED = [
     "'attack' caused exception 14 (page fault)",
@@ -351,7 +419,41 @@ ISOLATED = [
     "init finished",
     READY,
 ]
-FORBIDDEN = ["NOT STOPPED", "ISOLATION FAILED", "HARDWARE FAILED", "STORAGE FAILED", "STOPPING FAILED",
+# A person at the keyboard. Each text must be on the screen before the next line
+# is typed, so none can be on it earlier.
+CONSOLE_SESSION = (
+    ("serial:console: ready", "help\n"),
+    ("exit               end the console\nCtrl+C             stop the program", "list\n"),
+    ("\n  welcome.txt                     83 bytes\n> _", "list /programs/\n"),
+    ("\n  primes ", "show about\n"),
+    ("that is a directory, so use 'list'", "list welcome.txt\n"),
+    ("that is a file, so use 'show'", "show welcome.txt/x\n"),
+    ("part of that path is not a directory", "show about/version.txt\n"),
+    ("> show about/version.txt\n0.1.0\n> _", "shox\bw nothing\n"),
+    ("> show nothing\nthere is nothing with that name\n> _", "Dance\n"),
+    ("'Dance' is not a command. Type 'help'.", "show\n"),
+    ("use it like this: show FILE", "abandoned\x03"),
+    ("> abandoned^C\n> _", "clear\n"),
+    # Two programs, one that waits and one that never does.
+    ("> _", "run echo\n"),
+    ("running echo, Ctrl+C stops it\n_", "hi there\n"),
+    ("\nhi there\nhi there\n_", "half"),
+    ("\nhalf_", "\x03"),
+    ("\nhalf^C\necho was stopped\n> _", "run primes\n"),
+    ("\n1000 primes up to 7919\n", "\x03"),
+    ("\nprimes was stopped\n> _", "run welcome\n"),
+    ("> run welcome\nthere is nothing with that name", "clear\n"),
+    # Hostile programs: a crash, a flood, and text that would erase the screen.
+    ("> _", "run attack\n"),
+    ("running attack", "0write-kernel\n"),
+    ("attack crashed (processor exception 14)\n> _", "run attack\n"),
+    ("exception 14)\n> run attack\nrunning attack, Ctrl+C stops it\n_", "0draw\n"),
+    ("\n???drawn?[2J\nattack ended\n> _", "run attack\n"),
+    ("attack ended\n> run attack\nrunning attack, Ctrl+C stops it\n_", "0send-forever\n"),
+    ("\nmore\nmore\nmore\nmore\n", "\x03"),
+    ("attack was stopped\n> _", "exit\n"),
+)
+FORBIDDEN = [UNFINISHED, "NOT STOPPED", "ISOLATION FAILED", "HARDWARE FAILED", "STORAGE FAILED", "STOPPING FAILED",
              "keyboard: not available",
              "disk: not available", "disk: stopped", "interrupts are not available",
              "\n[info ] boot: forged"]
@@ -372,13 +474,18 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
         raise ToolError("fault injection is present in the release kernel")
 
     volume = system_volume(binaries)
+    leave = (("serial:console: ready", "exit\n"),)
     cases = []
 
     def case(name, kernel_bytes, cmdline, status, expected, cpu="qemu64", memory="256M",
-             machine="q35", until=None, archive=binaries.archive(), devices=(),
-             disk=volume, typing=None):
+             machine="q35", until=None, archive=None, devices=(),
+             disk=volume, steps=None):
+        if steps is None:
+            # The console waits for a person, wherever it is started.
+            steps = leave if disk is volume and not archive and not until else ()
+        archive = binaries.archive() if archive is None else archive
         cases.append((name, kernel_bytes, archive, cmdline, cpu, memory, machine, status, expected,
-                      until, devices, disk, typing))
+                      until, devices, disk, steps))
 
     for i in range(repeat):
         case(f"boot {i + 1}/{repeat}", kernel, "exit=qemu", EXIT_SUCCESS, HEALTHY)
@@ -395,7 +502,7 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
     case("hundreds of short-lived threads", faulty, "exit=qemu stress=threads", EXIT_SUCCESS,
          HEALTHY + ["stress test passed (400 threads)"])
     case("programs started again and again", faulty, "exit=qemu stress=processes", EXIT_SUCCESS,
-         HEALTHY + ["stress test passed (20 runs)"])
+         HEALTHY + ["stress test passed (20 runs)"], steps=leave * 22)
     # The release kernel, with hostile programs. With and without the processor
     # features that separate the kernel's memory further.
     for cpu in ("qemu64", "max"):
@@ -430,14 +537,15 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
          BOOTED + ["[user ] init: no system volume: Damaged"],
          disk=volume[:20] + b"\xff" + volume[21:])
     echo = bytearray(volume)
-    echo[volume.index(b"\x7fELF") + 5000] ^= 1
+    echo[volume.index(binaries.programs["echo"][5080:5588])] ^= 1
     for name, disk, reason in [
         ("damaged program", bytes(echo), "File(Damaged)"),
         ("invalid program", system_volume(binaries, echo=b"not a program"), "Kernel(BadProgram)"),
         ("huge program", system_volume(binaries, echo=bytes(300_000)), "TooLarge"),
     ]:
         case(f"boot with a volume holding a {name}", kernel, "exit=qemu", EXIT_SUCCESS,
-             BOOTED + [f"[user ] init: echo could not be loaded: {reason}"], disk=disk)
+             BOOTED + [f"[user ] init: echo could not be loaded: {reason}"], disk=disk,
+             steps=leave)
     for cpu in ("qemu64", "max"):
         case(f"file service with good and bad clients, {cpu}", kernel, "exit=qemu", EXIT_SUCCESS,
              ["[user ] init: storage test passed", "init finished", READY], cpu=cpu,
@@ -456,8 +564,24 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
               "[user ] init: read 2048 sectors correctly", "[user ] init: typed 'Ynot OS-1!'",
               "init finished", READY],
              cpu=cpu, archive=binaries.hardware_archive(), disk=disk_pattern(2048),
-             typing=("waiting for a typed line",
-                     "shift-y n o t spc shift-o shift-s minus 1 shift-1 ret"))
+             steps=(("serial:waiting for a typed line", "Ynot OS-1!\n"),))
+    # The attack program takes a line as a number and the name of an attack.
+    testing = system_volume(binaries, attack=binaries.programs["attack"])
+    for cpu in ("qemu64", "max"):
+        case(f"using the console, {cpu}", kernel, "exit=qemu", EXIT_SUCCESS,
+             ["init finished", READY], cpu=cpu, disk=testing, steps=CONSOLE_SESSION)
+    case("the log returns to the screen after the console", kernel, "", None,
+         ["--- screen ---", "init finished"], steps=(*leave, ("processor idle", STOP)))
+    case("a crash report replaces the console", kernel, "", None,
+         ["FATAL EXCEPTION 2", "system halted"],
+         steps=(("serial:console: ready", "run primes\n"), ("1000 primes up to", NMI),
+                ("\n[error] cpu: FATAL EXCEPTION 2", STOP)))
+    case("console without a keyboard", kernel, "exit=qemu", EXIT_SUCCESS,
+         ["keyboard: not available", "there is no screen or no keyboard",
+          "the console ended: Exited(2)", "init finished", READY], machine="q35,i8042=off", steps=())
+    case("console without a screen", kernel, "exit=qemu", EXIT_SUCCESS,
+         ["no framebuffer", "there is no screen or no keyboard", "init finished", READY],
+         devices=("-vga", "none"), steps=())
     # 256 MiB of the 512 MiB is placed above the 4 GiB boundary.
     case("boot, RAM above 4 GiB", kernel, "exit=qemu", EXIT_SUCCESS,
          HEALTHY + ["highest usable address 0x110000000"], memory="512M",
@@ -479,14 +603,15 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
     logs.mkdir(parents=True)
     results = []
     for (name, kernel_bytes, archive, cmdline, cpu, memory, machine, wanted, expected,
-         until, devices, disk, typing) in cases:
+         until, devices, disk, steps) in cases:
         started = time.monotonic()
         # Images are 64 MiB each, so only one exists at a time.
         image = make_image(loader, kernel_bytes, archive, cmdline)
         status, output = boot(image, cpu, memory, machine, until, devices=devices, disk=disk,
-                              typing=typing)
+                              steps=steps)
         missing = [text for text in expected if text not in output]
-        passed = status == wanted and not missing and not any(bad in output for bad in FORBIDDEN)
+        bad = [text for text in FORBIDDEN if text in output and text not in expected]
+        passed = status == wanted and not missing and not bad
         seconds = round(time.monotonic() - started, 1)
         log = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") + ".log"
         (logs / log).write_text(output, encoding="utf-8")
@@ -496,7 +621,7 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
                         "log": log})
         print(f"{'PASS' if passed else 'FAIL'}  {name}  ({seconds}s)", flush=True)
         if not passed:
-            print(f"      status {status}, expected {wanted}; missing {missing}\n"
+            print(f"      status {status}, expected {wanted}; missing {missing}; bad {bad}\n"
                   f"      log: build/boot-tests/{log}")
             if os.environ.get("GITHUB_ACTIONS"):
                 # Annotations are public; job logs need a signed-in account.
@@ -564,28 +689,18 @@ def snapshot(folder: Path) -> None:
     details = {**build_identity(binaries), "cpu": "max", "memory": "256M",
                "devices": "virtio disk with the system volume"}
     folder.mkdir(parents=True, exist_ok=True)
-    port = free_port()
-    with tempfile.TemporaryDirectory(prefix="ynot-") as temporary:
-        work = Path(temporary)
-        serial = work / "serial.log"
-        command = qemu_command(image, "max", "256M")
-        command += ["-display", "none", "-serial", f"file:{serial}",
-                    "-qmp", f"tcp:127.0.0.1:{port},server=on,wait=off",
-                    *disk_options(write_system_volume(binaries))]
-        process = subprocess.Popen(command, stdin=subprocess.DEVNULL)
-        try:
-            deadline = time.monotonic() + 120
-            while "processor idle" not in read_serial(serial):
-                if process.poll() is not None or time.monotonic() > deadline:
-                    raise ToolError("the kernel did not finish booting:\n" + read_serial(serial))
-                time.sleep(0.2)
-            time.sleep(1)  # the screen is drawn after the serial line
-            Monitor(port).execute("screendump", filename=str(work / "screen.png"), format="png")
-            shutil.copyfile(work / "screen.png", folder / "screen.png")
-        finally:
-            process.kill()
-            process.wait()
-        log = read_serial(serial)
+    picture = folder.resolve() / "screen.png"
+    picture.unlink(missing_ok=True)
+    steps = (("serial:console: ready", "help\n"), ("Ctrl+C             stop", "list\n"),
+             ("83 bytes\n> _", "show welcome.txt\n"), ("Welcome to Ynot OS.", "run echo\n"),
+             ("running echo", "hello\n"), ("hello\nhello\n_", "\x03"),
+             ("echo was stopped", "run primes\n"), ("3000 primes", "\x03"),
+             ("primes was stopped\n> _", STOP))
+    _, log = boot(image.read_bytes(), "max", "256M", disk=system_volume(binaries), steps=steps,
+                  capture=picture)
+    if not picture.exists():
+        raise ToolError("the console session did not finish:\n" + log)
+    log, _, _ = log.partition("--- screen ---")
     (folder / "serial.log").write_text(log[log.index("ynot-loader"):], encoding="utf-8",
                                        newline="\n")
     (folder / "metadata.json").write_text(json.dumps(details, indent=2) + "\n", encoding="utf-8",

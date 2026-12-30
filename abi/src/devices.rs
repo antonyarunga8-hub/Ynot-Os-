@@ -8,6 +8,17 @@ pub mod init {
     pub const LAUNCHER: u32 = 0;
     pub const KEYBOARD: u32 = 1;
     pub const DISK: u32 = 2;
+    pub const SCREEN: u32 = 3;
+}
+
+/// What the text screen does with the bytes of a message. It draws printable
+/// ASCII, and shows a question mark for everything not listed here.
+pub mod screen {
+    pub const NEW_LINE: u8 = b'\n';
+    /// Removes the last character on this line.
+    pub const ERASE: u8 = 0x08;
+    /// Clears the screen and starts at the top.
+    pub const CLEAR: u8 = 0x0C;
 }
 
 /// A key that was pressed or released. The keyboard sends one message for each.

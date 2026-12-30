@@ -2,7 +2,7 @@
 
 use crate::gdt::{self, TablePointer};
 use crate::syscall::{self, Outcome};
-use crate::{cpu, error, info, interrupts, qemu, thread};
+use crate::{cpu, error, info, interrupts, log, qemu, thread};
 use core::arch::{asm, global_asm};
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -336,6 +336,7 @@ fn report_page_fault(error_code: u64, address: u64) {
 fn report(f: &TrapFrame) {
     // Read first: a second fault while printing would overwrite it.
     let cr2 = cpu::read_cr2();
+    log::reclaim_screen();
     error!(
         "cpu",
         "FATAL EXCEPTION {} ({}) error code {:#x}",
