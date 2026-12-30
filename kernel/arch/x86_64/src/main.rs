@@ -28,7 +28,9 @@ mod syscall;
 mod thread;
 mod thread_tests;
 mod user_space;
+mod virtio;
 mod virtio_block;
+mod virtio_net;
 
 use alloc::string::String;
 use alloc::vec::Vec;

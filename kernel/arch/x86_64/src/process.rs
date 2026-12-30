@@ -3,7 +3,7 @@
 use crate::sync::KernelLock;
 use crate::thread::{self, Completion, UserStart};
 use crate::user_space::UserSpace;
-use crate::{error, heap, info, keyboard, memory, screen, virtio_block};
+use crate::{error, heap, info, interrupts, keyboard, memory, screen, virtio_block, virtio_net};
 use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -86,7 +86,7 @@ pub enum Source<'a> {
 /// Waits on behalf of whoever is running. A program that has been stopped never
 /// sees the error, because it ends when the call does.
 fn wait_for_wake() -> Result<(), Error> {
-    thread::block_unless_stopped().map_err(|_| Error::Closed)
+    thread::block_unless_stopped(None).map_err(|_| Error::Closed)
 }
 
 fn wake_waiter(waiter: Option<ThreadId>) {
@@ -118,6 +118,11 @@ impl Endpoint {
         self.send_message(Message { data, handle: None }, true)
     }
 
+    /// As [`Self::send`], but fails instead of waiting.
+    pub fn try_send(&self, data: Box<[u8]>) -> Result<(), Error> {
+        self.send_message(Message { data, handle: None }, false)
+    }
+
     /// An end that the message carries must have departed.
     fn send_message(&self, mut message: Message, wait: bool) -> Result<(), Error> {
         loop {
@@ -143,11 +148,17 @@ impl Endpoint {
 
     /// Waits for a message. A handle that comes with it is closed.
     pub fn receive(&self, limit: usize) -> Result<Box<[u8]>, Error> {
-        self.receive_message(limit, true).map(|m| m.data)
+        self.receive_message(limit, true, true).map(|m| m.data)
+    }
+
+    /// As [`Self::receive`], but fails instead of waiting. The caller is then
+    /// woken when there may be something.
+    pub fn try_receive(&self, limit: usize) -> Result<Box<[u8]>, Error> {
+        self.receive_message(limit, true, false).map(|m| m.data)
     }
 
     /// `room` is whether the caller can take a handle.
-    fn receive_message(&self, limit: usize, room: bool) -> Result<Message, Error> {
+    fn receive_message(&self, limit: usize, room: bool, wait: bool) -> Result<Message, Error> {
         loop {
             let caller = thread::current();
             let received = self.channel.lock().receive(self.side, limit, room, caller);
@@ -162,6 +173,7 @@ impl Endpoint {
                 Received::Closed => return Err(Error::Closed),
                 Received::TooLong => return Err(Error::TooLong),
                 Received::NoRoom => return Err(Error::LimitReached),
+                Received::Empty if !wait => return Err(Error::WouldWait),
                 Received::Empty => wait_for_wake()?,
             }
         }
@@ -394,7 +406,7 @@ impl Process {
     pub fn receive(&self, from: u32, limit: usize) -> Result<(Box<[u8]>, u32), Error> {
         let endpoint = self.endpoint(from)?;
         let room = self.handles.lock().room() > 0;
-        let message = endpoint.receive_message(limit, room)?;
+        let message = endpoint.receive_message(limit, room, true)?;
         let given = match message.handle {
             Some(object) => self.handles.lock().insert(object),
             None => Ok(NO_HANDLE),
@@ -403,10 +415,11 @@ impl Process {
     }
 
     /// Waits until a channel has something to receive, or a process has ended.
-    /// Returns a bit for each that is ready, or zero if there are no handles.
-    pub fn poll(&self, handles: impl Iterator<Item = u32>) -> u64 {
+    /// Returns a bit for each that is ready, or zero once `deadline` is over. With
+    /// neither handles nor a deadline, it does not wait.
+    pub fn poll(&self, handles: impl Iterator<Item = u32>, deadline: Option<u64>) -> u64 {
         let objects: Vec<_> = handles.map(|handle| self.object(handle)).collect();
-        if objects.is_empty() {
+        if objects.is_empty() && deadline.is_none() {
             return 0;
         }
         loop {
@@ -424,7 +437,8 @@ impl Process {
             if ready != 0 {
                 return ready;
             }
-            if wait_for_wake().is_err() {
+            let is_over = deadline.is_some_and(|deadline| interrupts::ticks() >= deadline);
+            if is_over || thread::block_unless_stopped(deadline).is_err() {
                 return 0;
             }
         }
@@ -524,6 +538,7 @@ pub fn run_init() -> Result<ExitStatus, Error> {
         connect("keyboard", keyboard::serve)?,
         connect("disk", virtio_block::serve)?,
         connect("screen", screen::serve)?,
+        connect("network", virtio_net::serve)?,
     ]);
     let name = Name::new(b"init").ok_or(Error::NotFound)?;
     Ok(start(name, Source::Archive, || handles)?.fate.ended.wait())

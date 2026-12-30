@@ -4,10 +4,11 @@
 
 pub mod devices;
 pub mod files;
+pub mod network;
 
 pub use ynot_abi as abi;
 
-use abi::{Error, ExitStatus, MAX_LOG, NO_HANDLE, ProgramFile, call};
+use abi::{Error, ExitStatus, FOREVER, MAX_LOG, NO_HANDLE, ProgramFile, call};
 use core::arch::asm;
 use core::fmt::{self, Write};
 
@@ -108,8 +109,20 @@ pub fn receive_handle(
 /// Waits until a channel has something to receive or is closed, or a process has
 /// ended. Returns a bit for each handle that is ready. Bad handles always are.
 pub fn poll(handles: &[Handle]) -> Result<u64, Error> {
+    poll_for(handles, FOREVER)
+}
+
+/// As [`poll`], but returns zero if nothing is ready within so many
+/// milliseconds.
+pub fn poll_for(handles: &[Handle], milliseconds: u64) -> Result<u64, Error> {
     let (address, count) = (handles.as_ptr() as u64, handles.len() as u64);
-    checked(call::POLL, [address, count, 0, 0])
+    checked(call::POLL, [address, count, milliseconds, 0])
+}
+
+/// Milliseconds since the system started, in steps of ten.
+pub fn time() -> u64 {
+    // Cannot fail.
+    checked(call::TIME, [0; 4]).unwrap_or(0)
 }
 
 pub fn close(handle: Handle) -> Result<(), Error> {

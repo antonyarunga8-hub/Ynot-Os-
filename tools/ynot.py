@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from image import build_archive, build_image, build_volume
+from peer import Peer
 
 ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "build"
@@ -29,8 +30,8 @@ KERNEL_TARGET = "x86_64-unknown-none"
 LOADER_TARGET = "x86_64-unknown-uefi"
 # Needed before the system volume can be read, so in the boot image.
 BOOT_PROGRAMS = ["init", "files"]
-VOLUME_PROGRAMS = ["console", "echo", "primes"]
-TEST_PROGRAMS = ["isolation", "attack", "hardware", "storage", "reader", "stopping"]
+VOLUME_PROGRAMS = ["console", "echo", "network", "primes"]
+TEST_PROGRAMS = ["isolation", "attack", "hardware", "storage", "reader", "stopping", "netcheck"]
 READY = "boot: boot sequence complete"
 EXIT_SUCCESS, EXIT_FAILURE = 33, 35  # see kernel/arch/x86_64/src/qemu.rs
 
@@ -122,6 +123,12 @@ class Binaries:
             "echo": self.programs["echo"],
         })
 
+    def network_archive(self) -> bytes:
+        return build_archive({
+            "init": self.programs["netcheck"],
+            "network": self.programs["network"],
+        })
+
     def test_archive(self) -> bytes:
         """`init` is replaced by a program that attacks the kernel."""
         return build_archive({
@@ -181,6 +188,10 @@ def disk_options(path: Path) -> list[str]:
             "-device", "virtio-blk-pci,drive=extra"]
 
 
+# QEMU's own small network: it assigns 10.0.2.15, and answers at 10.0.2.2.
+NETWORK_CARD = ("-netdev", "user,id=net", "-device", "virtio-net-pci,netdev=net")
+
+
 def release_image() -> tuple[Path, Binaries]:
     binaries = build(ROOT / "target")
     BUILD.mkdir(exist_ok=True)
@@ -208,18 +219,19 @@ def quote(path: Path) -> str:
 
 def boot(image: bytes, cpu: str, memory: str, machine: str = "q35", until: str | None = None,
          timeout: float = 240, devices: tuple[str, ...] = (),
-         disk: bytes | None = None, steps: tuple[tuple[str, str], ...] = (),
-         capture: Path | None = None) -> tuple[int | None, str]:
+         disk: bytes | None = None, steps: tuple[tuple[str | re.Pattern, str], ...] = (),
+         capture: Path | None = None, with_peer: bool = False) -> tuple[int | None, str]:
     """Boots an image headless. Returns (exit status, serial output).
 
     `disk` is attached as a virtio disk. Each of the `steps` is a text to wait
-    for, and what to do then: type a text (see `press_keys`), or one of the
+    for, or a pattern, and what to do then: type a text (see `press_keys`), or one of the
     actions below. The text must appear on the screen or, if it starts with
     "serial:", on the serial port after the last such text. What the screen
     showed is added to the output.
 
     STOP ends the test, NMI makes the kernel report a fatal exception, and
     FREEZE limits the disk to one byte a second.
+    `with_peer` connects a network card to a `Peer`, whose notes are added too.
     `capture` is where to save a picture of the screen at STOP.
 
     With `until`, stops as soon as that text appears; the status is then None.
@@ -234,6 +246,9 @@ def boot(image: bytes, cpu: str, memory: str, machine: str = "q35", until: str |
         if disk is not None:
             (work / "extra.img").write_bytes(disk)
             command += disk_options(work / "extra.img")
+        peer = Peer() if with_peer else None
+        if peer:
+            command += peer.options()
         monitor, position, seen, screen = None, 0, "", ""
         if steps:
             port = free_port()
@@ -247,13 +262,14 @@ def boot(image: bytes, cpu: str, memory: str, machine: str = "q35", until: str |
                 if steps:
                     wanted, action = steps[0]
                     monitor = monitor or Monitor(port)
-                    if wanted.startswith("serial:"):
+                    if isinstance(wanted, str) and wanted.startswith("serial:"):
                         wanted = wanted.removeprefix("serial:")
                         found = read_serial(serial).find(wanted, position)
                         position = max(position, found + len(wanted) if found >= 0 else 0)
                     else:
                         text = read_screen(monitor, work / "screen.ppm")
-                        found = text.find(wanted)
+                        found = text.find(wanted) if isinstance(wanted, str) else (
+                            0 if wanted.search(text) else -1)
                         screen = f"--- screen ---\n{text}\n"
                         seen += screen if found >= 0 else ""
                     if found >= 0:
@@ -279,6 +295,7 @@ def boot(image: bytes, cpu: str, memory: str, machine: str = "q35", until: str |
                 monitor.connection.close()
             process.kill()
             process.wait()
+            seen += peer.stop() if peer else ""
         if steps:
             seen += f"{UNFINISHED}: {steps[0][0]!r}. Last screen: ---\n{screen}"
         return status, read_serial(serial) + seen
@@ -407,7 +424,7 @@ BOOTED = [
 
 HEALTHY = BOOTED + [
     "[user ] init: volume: about/, 1 entries",
-    "[user ] init: volume: programs/, 3 entries",
+    "[user ] init: volume: programs/, 4 entries",
     "[user ] init: volume: welcome.txt, 83 bytes",
     "[user ] init: Welcome to Ynot OS.",
     "[user ] init: echo service answered 3 messages",
@@ -437,7 +454,10 @@ CONSOLE_SESSION = (
     ("part of that path is not a directory", "show about/version.txt\n"),
     ("> show about/version.txt\n0.1.0\n> _", "shox\bw nothing\n"),
     ("> show nothing\nthere is nothing with that name\n> _", "Dance\n"),
-    ("'Dance' is not a command. Type 'help'.", "show\n"),
+    ("'Dance' is not a command. Type 'help'.", "network\n"),
+    ("> network\nthere is no network\n> _", "ping 10.0.2.2\n"),
+    ("> ping 10.0.2.2\nthere is no network\n> _", "ping 10.0.2\n"),
+    ("use it like this: ping ADDRESS", "show\n"),
     ("use it like this: show FILE", "abandoned\x03"),
     ("> abandoned^C\n> _", "clear\n"),
     # Two programs, one that waits and one that never does.
@@ -460,6 +480,7 @@ CONSOLE_SESSION = (
     ("attack was stopped\n> _", "exit\n"),
 )
 FORBIDDEN = [UNFINISHED, "NOT STOPPED", "ISOLATION FAILED", "HARDWARE FAILED", "STORAGE FAILED", "STOPPING FAILED",
+             "NETWORK FAILED", "PEER FAILED", "network: not available", "[peer ] a ",
              "keyboard: not available",
              "disk: not available", "disk: stopped", "interrupts are not available",
              "\n[info ] boot: forged"]
@@ -485,13 +506,13 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
 
     def case(name, kernel_bytes, cmdline, status, expected, cpu="qemu64", memory="256M",
              machine="q35", until=None, archive=None, devices=(),
-             disk=volume, steps=None):
+             disk=volume, steps=None, with_peer=False):
         if steps is None:
             # The console waits for a person, wherever it is started.
             steps = leave if disk is volume and not archive and not until else ()
         archive = binaries.archive() if archive is None else archive
         cases.append((name, kernel_bytes, archive, cmdline, cpu, memory, machine, status, expected,
-                      until, devices, disk, steps))
+                      until, devices, disk, steps, with_peer))
 
     for i in range(repeat):
         case(f"boot {i + 1}/{repeat}", kernel, "exit=qemu", EXIT_SUCCESS, HEALTHY)
@@ -533,6 +554,7 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
          BOOTED + ["2 processor(s)", "8086:29c0 host bridge", "8086:2922 SATA storage",
                     "1b36:000c PCI bridge", "[info ] pci: 01:00.0 1af4:1041 network",
                     "1af4:1042 storage", "disk: virtio, 1024 KiB",
+                    "network: virtio, address 52:54:00:12:34:56",
                     "[user ] init: no system volume: NotAVolume"],
          disk=None,
          devices=("-smp", "2", "-device", "pcie-root-port,id=bridge1,bus=pcie.0",
@@ -609,6 +631,26 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
     case("console without a screen", kernel, "exit=qemu", EXIT_SUCCESS,
          ["no framebuffer", "there is no screen or no keyboard", "init finished", READY],
          devices=("-vga", "none"), steps=())
+    for cpu in ("max", "qemu64,-x2apic"):
+        case(f"network service with a hostile peer, {cpu}", kernel, "exit=qemu", EXIT_SUCCESS,
+             ["[user ] init: network test passed", "[peer ] the guest got its address",
+              "[peer ] the guest answered ARP", "[peer ] the guest answered a ping",
+              "[peer ] the flood is over", "[peer ] the attack is over", "init finished", READY],
+             cpu=cpu, archive=binaries.network_archive(), with_peer=True)
+    # The other side is QEMU's, so both agree on the protocols.
+    case("using the network at the console", kernel, "exit=qemu", EXIT_SUCCESS, HEALTHY,
+         devices=NETWORK_CARD,
+         steps=(("serial:network: address 10.0.2.15/24", "network\n"),
+                ("address    10.0.2.15/24\ngateway    10.0.2.2\nhardware   52:54:00:12:34:56\n> _",
+                 "ping 10.0.2.2\n"),
+                (re.compile(r"(10\.0\.2\.2 replied [^\n]* ms\n){3}> _"), "ping 10.0.2.77\n"),
+                ("no reply\nno reply\nno reply\n> _", "ping 127.0.0.1\n"),
+                ("there is no way to reach that address\n> _", "exit\n")))
+    case("console on a silent network", kernel, "exit=qemu", EXIT_SUCCESS, HEALTHY,
+         devices=("-netdev", "hubport,hubid=1,id=net", "-device", "virtio-net-pci,netdev=net"),
+         steps=(("serial:console: ready", "network\n"),
+                ("address    none yet\nhardware   52:54:00:12:34:56\n> _", "ping 10.0.2.2\n"),
+                ("this machine has no address yet\n> _", "exit\n")))
     # 256 MiB of the 512 MiB is placed above the 4 GiB boundary.
     case("boot, RAM above 4 GiB", kernel, "exit=qemu", EXIT_SUCCESS,
          HEALTHY + ["highest usable address 0x110000000"], memory="512M",
@@ -630,12 +672,12 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
     logs.mkdir(parents=True)
     results = []
     for (name, kernel_bytes, archive, cmdline, cpu, memory, machine, wanted, expected,
-         until, devices, disk, steps) in cases:
+         until, devices, disk, steps, with_peer) in cases:
         started = time.monotonic()
         # Images are 64 MiB each, so only one exists at a time.
         image = make_image(loader, kernel_bytes, archive, cmdline)
         status, output = boot(image, cpu, memory, machine, until, devices=devices, disk=disk,
-                              steps=steps)
+                              steps=steps, with_peer=with_peer)
         missing = [text for text in expected if text not in output]
         bad = [text for text in FORBIDDEN if text in output and text not in expected]
         passed = status == wanted and not missing and not bad
@@ -714,17 +756,17 @@ def snapshot(folder: Path) -> None:
     image, binaries = release_image()
     # Taken before the evidence itself makes the working tree look modified.
     details = {**build_identity(binaries), "cpu": "max", "memory": "256M",
-               "devices": "virtio disk with the system volume"}
+               "devices": "virtio disk with the system volume, virtio network card"}
     folder.mkdir(parents=True, exist_ok=True)
     picture = folder.resolve() / "screen.png"
     picture.unlink(missing_ok=True)
-    steps = (("serial:console: ready", "help\n"), ("Ctrl+C             stop", "list\n"),
-             ("83 bytes\n> _", "show welcome.txt\n"), ("Welcome to Ynot OS.", "run echo\n"),
-             ("running echo", "hello\n"), ("hello\nhello\n_", "\x03"),
-             ("echo was stopped", "run primes\n"), ("3000 primes", "\x03"),
-             ("primes was stopped\n> _", STOP))
+    steps = (("serial:network: address", "help\n"), ("Ctrl+C             stop", "list\n"),
+             ("83 bytes\n> _", "show welcome.txt\n"), ("Welcome to Ynot OS.", "network\n"),
+             ("hardware ", "ping 10.0.2.2\n"),
+             (re.compile(r"(10\.0\.2\.2 replied [^\n]*\n){3}> _"), "run primes\n"),
+             ("1000 primes", "\x03"), ("primes was stopped\n> _", STOP))
     _, log = boot(image.read_bytes(), "max", "256M", disk=system_volume(binaries), steps=steps,
-                  capture=picture)
+                  capture=picture, devices=NETWORK_CARD)
     if not picture.exists():
         raise ToolError("the console session did not finish:\n" + log)
     log, _, _ = log.partition("--- screen ---")
@@ -760,7 +802,7 @@ def reproducible() -> Binaries:
             image = make_image(binaries.loader, binaries.kernel, binaries.archive(), "")
             image += system_volume(binaries) + binaries.test_archive()
             image += binaries.hardware_archive() + binaries.storage_archive()
-            image += binaries.stopping_archive()
+            image += binaries.stopping_archive() + binaries.network_archive()
             digests.append(hashlib.sha256(image).hexdigest())
     if digests[0] != digests[1]:
         raise ToolError(f"builds differ: {digests[0]} and {digests[1]}")
@@ -788,7 +830,7 @@ def main() -> None:
         print(f"built {path} and {write_system_volume(binaries)}")
     elif args.command == "run":
         path, binaries = release_image()
-        subprocess.run([*qemu_command(path, "max", "512M"), "-serial", "stdio",
+        subprocess.run([*qemu_command(path, "max", "512M"), "-serial", "stdio", *NETWORK_CARD,
                         *disk_options(write_system_volume(binaries))])
     elif args.command == "check":
         check()

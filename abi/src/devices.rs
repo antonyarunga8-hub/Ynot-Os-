@@ -9,6 +9,7 @@ pub mod init {
     pub const KEYBOARD: u32 = 1;
     pub const DISK: u32 = 2;
     pub const SCREEN: u32 = 3;
+    pub const NETWORK: u32 = 4;
 }
 
 /// What the text screen does with the bytes of a message. It draws printable
@@ -91,6 +92,14 @@ impl DiskRequest {
         }
     }
 }
+
+/// The network card first sends its own address, of six bytes. After that, every
+/// message in either direction is one Ethernet frame, without its checksum.
+/// Frames are dropped if they are too short or too long, or if the receiver is
+/// too slow.
+pub const MIN_FRAME: usize = 14;
+/// Less than Ethernet's 1514 bytes, because a frame must fit in one message.
+pub const MAX_FRAME: usize = super::MAX_MESSAGE;
 
 #[cfg(test)]
 mod tests {

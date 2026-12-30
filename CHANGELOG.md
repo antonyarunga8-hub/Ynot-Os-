@@ -30,8 +30,14 @@
 - Stopping a program from outside, whatever it is doing.
 - A text console: list and show files, run programs, and stop them with Ctrl+C.
 - A sample program, `primes`.
-- A [review of M4](docs/REVIEWS/M04.md), which found that networking is still missing.
-- Architecture documentation and decision records 0001 to 0014.
+- A [review of M4](docs/REVIEWS/M04.md), which found that networking was still missing.
+- A common interface for PCI drivers, a virtio network driver, and time limits when waiting.
+- A network service that runs as an isolated program: DHCP, ARP, IPv4, ping and UDP. The console has `network` and `ping`.
+- Architecture documentation and decision records 0001 to 0016.
+
+### Changed
+
+- `poll` takes a time limit.
 
 ### Security
 

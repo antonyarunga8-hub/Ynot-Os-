@@ -306,7 +306,7 @@ impl<T: Copy> Completion<T> {
             }
             // If the result arrives right here, the wake stays pending and this
             // returns at once.
-            block_unless_stopped().ok()?;
+            block_unless_stopped(None).ok()?;
         }
     }
 }
@@ -370,13 +370,16 @@ pub fn current_process() -> Option<Arc<Process>> {
 pub struct Stopped;
 
 /// As [`block`], for waiting on behalf of a program. Stopping it wakes it, so
-/// that this fails when called again.
-pub fn block_unless_stopped() -> Result<(), Stopped> {
+/// that this fails when called again. Returns by `deadline`, if there is one.
+pub fn block_unless_stopped(deadline: Option<u64>) -> Result<(), Stopped> {
     if current_process().is_some_and(|process| process.is_stopping()) {
         return Err(Stopped);
     }
     // If it is stopped right here, the wake stays pending.
-    block();
+    match deadline {
+        Some(deadline) => block_until(deadline),
+        None => block(),
+    }
     Ok(())
 }
 

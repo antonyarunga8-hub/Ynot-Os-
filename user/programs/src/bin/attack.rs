@@ -217,6 +217,8 @@ fn bad_system_calls(channel: Handle) -> u32 {
     };
     let none = NO_HANDLE as u64;
     let cases = [
+        // The first number after the last call.
+        (call::TIME + 1, [0; 4], Error::UnknownCall),
         (1000, [0; 4], Error::UnknownCall),
         (u64::MAX, [u64::MAX; 4], Error::UnknownCall),
         // Reading memory that is not the program's.

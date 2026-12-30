@@ -1,6 +1,6 @@
 //! The first program. It starts the file service, shows what is on the system
 //! volume, loads a program from there and checks that they can talk. Then it
-//! starts the console, and ends when the console does.
+//! starts the network service and the console, and ends when the console does.
 #![no_std]
 #![no_main]
 
@@ -41,7 +41,11 @@ fn run(launcher: Handle) -> Result<bool, Error> {
     match mount(root, Handle(init::DISK)).and_then(|()| show(root)) {
         Ok(()) => {
             good = talk_to_echo(launcher, root)?;
-            run_console(launcher, root)?;
+            let (network, service) = start_network(launcher, root)?;
+            run_console(launcher, root, network)?;
+            if let Some(service) = service {
+                good &= wait(service)? == ExitStatus::Exited(0);
+            }
         }
         Err(problem) => print!("no system volume: {problem:?}"),
     }
@@ -93,9 +97,30 @@ fn talk_to_echo(launcher: Handle, root: Handle) -> Result<bool, Error> {
     Ok(wait(echo)? == ExitStatus::Exited(0))
 }
 
+/// Gives the network card to the network service. Returns a channel to the
+/// service, which is closed if there is none, and its process.
+fn start_network(launcher: Handle, root: Handle) -> Result<(Handle, Option<Handle>), Error> {
+    // SAFETY: as in `talk_to_echo`.
+    let buffer = unsafe { &mut *addr_of_mut!(PROGRAM) };
+    let (ours, theirs) = channel()?;
+    let path = "programs/network";
+    match load_program(launcher, root, path, "network", buffer, theirs) {
+        Ok(service) => {
+            // Fails only if the service has ended, which its clients notice.
+            let _ = send_handle(ours, b"", Handle(init::NETWORK));
+            Ok((ours, Some(service)))
+        }
+        Err(problem) => {
+            print!("the network service could not be loaded: {problem:?}");
+            close(theirs)?;
+            Ok((ours, None))
+        }
+    }
+}
+
 /// Gives the console everything that a person at the keyboard may use, and waits
 /// for it to end.
-fn run_console(launcher: Handle, root: Handle) -> Result<(), Error> {
+fn run_console(launcher: Handle, root: Handle, network: Handle) -> Result<(), Error> {
     // SAFETY: as in `talk_to_echo`.
     let buffer = unsafe { &mut *addr_of_mut!(PROGRAM) };
     // Its own handle, because `run` closes the other one.
@@ -103,7 +128,7 @@ fn run_console(launcher: Handle, root: Handle) -> Result<(), Error> {
         Ok(directory) => directory,
         Err(problem) => {
             print!("the console cannot have the volume: {problem:?}");
-            return Ok(());
+            return close(network);
         }
     };
     let (ours, theirs) = channel()?;
@@ -113,6 +138,7 @@ fn run_console(launcher: Handle, root: Handle) -> Result<(), Error> {
         Err(problem) => {
             print!("the console could not be loaded: {problem:?}");
             close(directory)?;
+            close(network)?;
             close(ours)?;
             return close(theirs);
         }
@@ -122,6 +148,7 @@ fn run_console(launcher: Handle, root: Handle) -> Result<(), Error> {
         Handle(init::KEYBOARD),
         Handle(init::SCREEN),
         directory,
+        network,
     ];
     for handle in handles {
         // Fails only if the console has ended, which is reported below.

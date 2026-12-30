@@ -2,12 +2,13 @@
 
 use crate::process::{Process, Source};
 use crate::user_space::BadAddress;
-use crate::{cpu, log};
+use crate::{cpu, interrupts, log};
 use alloc::boxed::Box;
 use alloc::vec;
 use core::fmt::{self, Write};
 use ynot_abi::{
-    Error, ExitStatus, MAX_LOG, MAX_MESSAGE, MAX_NAME, MAX_POLL, MAX_PROGRAM, ProgramFile, call,
+    Error, ExitStatus, FOREVER, MAX_LOG, MAX_MESSAGE, MAX_NAME, MAX_POLL, MAX_PROGRAM, ProgramFile,
+    call,
 };
 use ynot_kernel_core::name::Name;
 
@@ -46,6 +47,22 @@ fn length(value: u64, limit: usize) -> Result<usize, Error> {
     match usize::try_from(value) {
         Ok(length) if length <= limit => Ok(length),
         _ => Err(Error::TooLong),
+    }
+}
+
+const MS_PER_TICK: u64 = 1000 / interrupts::TICKS_PER_SECOND as u64;
+
+/// The tick at which a wait of this many milliseconds ends. `None` is never.
+fn deadline(milliseconds: u64) -> Option<u64> {
+    let now = interrupts::ticks();
+    match milliseconds {
+        FOREVER => None,
+        0 => Some(now),
+        // The current tick is already partly over, so it does not count.
+        ms => Some(
+            now.saturating_add(ms.div_ceil(MS_PER_TICK))
+                .saturating_add(1),
+        ),
     }
 }
 
@@ -105,7 +122,7 @@ fn perform(process: &Process, number: u64, [a, b, c, d]: [u64; 4]) -> Result<u64
             let list = &mut buffer[..4 * length(b, MAX_POLL)?];
             process.space.read(a, list)?;
             let (handles, _) = list.as_chunks::<4>();
-            Ok(process.poll(handles.iter().map(|h| u32::from_le_bytes(*h))))
+            Ok(process.poll(handles.iter().map(|h| u32::from_le_bytes(*h)), deadline(c)))
         }
         call::CLOSE => process.close(handle(a)?).map(|()| 0),
         call::START => {
@@ -130,6 +147,7 @@ fn perform(process: &Process, number: u64, [a, b, c, d]: [u64; 4]) -> Result<u64
         }
         call::WAIT => Ok(process.wait_for(handle(a)?)?.encode()),
         call::STOP => process.stop(handle(a)?).map(|()| 0),
+        call::TIME => Ok(interrupts::ticks() * MS_PER_TICK),
         _ => Err(Error::UnknownCall),
     }
 }

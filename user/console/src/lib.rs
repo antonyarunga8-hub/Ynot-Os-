@@ -3,6 +3,7 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+use core::net::Ipv4Addr;
 use ynot_abi::devices::KeyEvent;
 
 pub const MAX_LINE: usize = 120;
@@ -93,6 +94,8 @@ pub enum Command<'a> {
     List(&'a str),
     Show(&'a str),
     Run(&'a str),
+    Network,
+    Ping(Ipv4Addr),
     Clear,
     Exit,
     /// Not a command.
@@ -120,11 +123,17 @@ impl<'a> Command<'a> {
             ("list", _) => Self::List(path(argument)),
             ("show", false) => Self::Show(path(argument)),
             ("run", false) => Self::Run(argument),
+            ("network", true) => Self::Network,
+            ("ping", _) => match argument.parse() {
+                Ok(address) => Self::Ping(address),
+                Err(_) => Self::Usage("ping ADDRESS, such as ping 10.0.2.2"),
+            },
             ("clear", true) => Self::Clear,
             ("exit", true) => Self::Exit,
             ("show", true) => Self::Usage("show FILE"),
             ("run", true) => Self::Usage("run PROGRAM"),
             ("help", false) => Self::Usage("help"),
+            ("network", false) => Self::Usage("network"),
             ("clear", false) => Self::Usage("clear"),
             ("exit", false) => Self::Usage("exit"),
             _ => Self::Unknown(command),
@@ -233,6 +242,10 @@ mod tests {
             ("run echo", Run("echo")),
             ("run", Usage("run PROGRAM")),
             ("exit now", Usage("exit")),
+            ("network", Network),
+            ("ping 10.0.2.2", Ping(Ipv4Addr::new(10, 0, 2, 2))),
+            ("ping 10.0.2", Usage("ping ADDRESS, such as ping 10.0.2.2")),
+            ("ping", Usage("ping ADDRESS, such as ping 10.0.2.2")),
             ("LIST", Unknown("LIST")),
             ("lists x", Unknown("lists")),
         ] {

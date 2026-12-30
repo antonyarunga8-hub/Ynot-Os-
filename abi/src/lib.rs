@@ -9,6 +9,7 @@
 
 pub mod devices;
 pub mod files;
+pub mod network;
 
 pub const VECTOR: u8 = 0x80;
 
@@ -43,10 +44,13 @@ pub mod call {
     ///
     /// [`ExitStatus`]: super::ExitStatus
     pub const WAIT: u64 = 7;
-    /// (address of 32-bit handles, count) -> a bit for each that is ready. Waits
-    /// until one is. A channel is ready if receiving from it would not wait, and
+    /// (address of 32-bit handles, count, milliseconds) -> a bit for each that is
+    /// ready. Waits until one is, or until the time is over, which gives zero.
+    /// [`FOREVER`] is no limit. A channel is ready if receiving from it would not wait, and
     /// a process once it has ended. A bad handle counts as ready too, so adding
     /// one makes this return at once.
+    ///
+    /// [`FOREVER`]: super::FOREVER
     pub const POLL: u64 = 8;
     /// As [`SEND`], but fails instead of waiting.
     pub const TRY_SEND: u64 = 9;
@@ -59,6 +63,8 @@ pub mod call {
     /// (process). Ends it, whatever it is doing. Returns at once; use [`WAIT`]
     /// to know when it has ended. Does nothing if it already has.
     pub const STOP: u64 = 11;
+    /// () -> milliseconds since the system started.
+    pub const TIME: u64 = 12;
 }
 
 /// Describes a program to load, which must follow the same rules as the ones in
@@ -76,6 +82,9 @@ pub struct ProgramFile {
 
 /// Stands for "none" where a handle is optional.
 pub const NO_HANDLE: u32 = u32::MAX;
+
+/// No limit on how long to wait.
+pub const FOREVER: u64 = u64::MAX;
 
 pub const MAX_LOG: usize = 200;
 pub const MAX_MESSAGE: usize = 1024;

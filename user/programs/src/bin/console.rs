@@ -1,32 +1,37 @@
 //! The console: shows files, and runs and stops programs, as a person types.
 //!
-//! `init` sends it four handles, in the order that [`Console::start`] expects.
+//! `init` sends it five handles, in the order that [`Console::start`] expects.
 //! A program that it runs gets one channel: every typed line is a message to the
 //! program, and every message from the program is a line of output.
 #![no_std]
 #![no_main]
 
+use core::net::Ipv4Addr;
 use core::ptr::addr_of_mut;
 use ynot_console::{Action, Command, LineEditor, MAX_LINE, make_safe};
 use ynot_user::abi::devices::screen;
 use ynot_user::abi::files::{FileError, Kind, MAX_FILE_NAME};
-use ynot_user::abi::{Error, ExitStatus, MAX_MESSAGE, NO_HANDLE};
+use ynot_user::abi::network::NetworkError;
+use ynot_user::abi::{Error, ExitStatus, MAX_MESSAGE};
 use ynot_user::devices::read_key;
 use ynot_user::files::{LoadError, entry, load_program, open, read};
+use ynot_user::network;
 use ynot_user::{
-    Handle, Line, channel, close, poll, print, receive, receive_handle, send, stop, try_send, wait,
+    Handle, Line, channel, close, poll, poll_for, print, receive, receive_handle, send, stop,
+    try_send, wait,
 };
 
 ynot_user::program!(main);
 
 const PROMPT: &[u8] = b"> ";
+const PINGS: usize = 3;
 const CURSOR: &[u8] = b"_";
-/// Always ready, so polling with it never waits.
-const READY: Handle = Handle(NO_HANDLE);
 
 const HELP: &[u8] = b"list [DIRECTORY]   show what is in a directory
 show FILE          show a file
 run PROGRAM        run a program from programs/
+network            show the address of this machine
+ping ADDRESS       ask another machine whether it is there
 clear              clear the screen
 exit               end the console
 Ctrl+C             stop the program that is running
@@ -43,6 +48,7 @@ struct Console {
     keyboard: Handle,
     screen: Handle,
     root: Handle,
+    network: Handle,
     editor: LineEditor,
     program: &'static mut [u8],
 }
@@ -72,6 +78,19 @@ fn describe(error: FileError) -> &'static str {
     }
 }
 
+fn describe_network(error: NetworkError) -> &'static str {
+    match error {
+        NetworkError::NotConnected => "this machine has no address yet",
+        NetworkError::NoReply => "no reply",
+        NetworkError::Unreachable => "there is no way to reach that address",
+        NetworkError::NoAnswer => "there is no network",
+        // Not possible for what the console asks.
+        NetworkError::PortInUse | NetworkError::TooMany | NetworkError::BadRequest => {
+            "the network service refused"
+        }
+    }
+}
+
 macro_rules! say {
     ($console:expr, $($argument:tt)*) => {
         $console.write(Line::new(format_args!($($argument)*)).as_bytes())
@@ -81,13 +100,15 @@ macro_rules! say {
 impl Console {
     fn start(first: Handle) -> Option<Self> {
         let next = || receive_handle(first, &mut [0; 8]).ok()?.1;
-        let (launcher, keyboard, screen, root) = (next()?, next()?, next()?, next()?);
+        let (launcher, keyboard, screen) = (next()?, next()?, next()?);
+        let (root, network) = (next()?, next()?);
         close(first).ok()?;
         Some(Self {
             launcher,
             keyboard,
             screen,
             root,
+            network,
             editor: LineEditor::new(),
             // SAFETY: this program has one thread and runs this once, so there
             // is no other reference.
@@ -113,6 +134,8 @@ impl Console {
                 Command::List(path) => self.list(path)?,
                 Command::Show(path) => self.show(path)?,
                 Command::Run(name) => self.run_program(name)?,
+                Command::Network => self.show_network()?,
+                Command::Ping(address) => self.ping(address)?,
                 Command::Clear => self.write(&[screen::CLEAR])?,
                 Command::Exit => return Ok(()),
                 Command::Unknown(name) => {
@@ -162,7 +185,7 @@ impl Console {
 
     /// Whether Ctrl+C was pressed. Drops everything else that was typed.
     fn interrupted(&mut self) -> Result<bool, Gone> {
-        while poll(&[self.keyboard, READY]).map_err(|_| Gone)? & 1 != 0 {
+        while poll_for(&[self.keyboard], 0).map_err(|_| Gone)? & 1 != 0 {
             let key = read_key(self.keyboard).map_err(|_| Gone)?;
             if self.editor.feed(key) == Action::Interrupted {
                 self.write(b"^C\n")?;
@@ -242,6 +265,45 @@ impl Console {
             self.write(b"\n")?;
         }
         let _ = close(file);
+        Ok(())
+    }
+
+    fn show_network(&self) -> Result<(), Gone> {
+        let status = match network::status(self.network) {
+            Ok(status) => status,
+            Err(error) => return say!(self, "{}\n", describe_network(error)),
+        };
+        match status.address {
+            Some(address) => say!(self, "address    {address}/{}\n", status.prefix)?,
+            None => say!(self, "address    none yet\n")?,
+        }
+        if let Some(gateway) = status.gateway {
+            say!(self, "gateway    {gateway}\n")?;
+        }
+        let [a, b, c, d, e, f] = status.hardware;
+        say!(
+            self,
+            "hardware   {a:02x}:{b:02x}:{c:02x}:{d:02x}:{e:02x}:{f:02x}\n"
+        )
+    }
+
+    fn ping(&mut self, address: Ipv4Addr) -> Result<(), Gone> {
+        for _ in 0..PINGS {
+            match network::ping(self.network, address) {
+                // The clock has steps of ten.
+                Ok(0) => say!(self, "{address} replied within 10 ms\n")?,
+                Ok(time) => say!(self, "{address} replied after about {time} ms\n")?,
+                Err(error) => {
+                    say!(self, "{}\n", describe_network(error))?;
+                    if error != NetworkError::NoReply {
+                        break;
+                    }
+                }
+            }
+            if self.interrupted()? {
+                break;
+            }
+        }
         Ok(())
     }
 

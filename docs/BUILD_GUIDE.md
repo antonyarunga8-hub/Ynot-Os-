@@ -29,7 +29,7 @@ sudo apt-get install qemu-system-x86 ovmf
 | Command | Result |
 |---|---|
 | `python tools/ynot.py build` | `build/ynot-os-x86_64.img`, a bootable GPT disk image, and `build/ynot-system.vol`, a volume with the files under `system/` and the programs |
-| `python tools/ynot.py run` | Builds and boots both in a QEMU window, with the kernel log in the terminal |
+| `python tools/ynot.py run` | Builds and boots both in a QEMU window, with the kernel log in the terminal. The system gets a private address behind QEMU, and can reach other machines through your computer, as any program on it can |
 | `python tools/ynot.py check` | Formatting, lints and unit tests |
 | `python tools/ynot.py boot-test` | Boot and fault-injection tests, with logs in `build/boot-tests/` |
 | `python tools/ynot.py boot-test --only TEXT` | Only the boot tests whose name contains `TEXT` |

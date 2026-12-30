@@ -55,11 +55,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ynot-net"
+version = "0.1.0"
+dependencies = [
+ "ynot-abi",
+]
+
+[[package]]
 name = "ynot-programs"
 version = "0.1.0"
 dependencies = [
  "ynot-console",
  "ynot-fs",
+ "ynot-net",
  "ynot-user",
 ]
 
