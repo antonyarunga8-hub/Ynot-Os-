@@ -1,0 +1,132 @@
+ynot-loader 0.1.0
+ynot-loader: kernel 221936 bytes, entry 0xffffffff80000000
+[info ] boot: Ynot OS kernel 0.1.0 (x86-64)
+[info ] boot: command line: 'exit=qemu'
+[info ] cpu: AuthenticAMD "QEMU TCG CPU version 2.5+" family 6 model 6 stepping 3 (virtual machine)
+[info ] cpu: breakpoint at 0xffffffff80006901, resuming
+[info ] cpu: exception handling self-test passed
+[info ] cpu: protections: write-protect on, smep on, smap on, umip on
+[info ] memory: lower half unmapped
+[info ] memory:   254920 KiB usable in 10 region(s)
+[info ] memory:      868 KiB loader+kernel in 2 region(s)
+[info ] memory:       72 KiB acpi-reclaimable in 1 region(s)
+[info ] memory:     2036 KiB acpi-nvs in 5 region(s)
+[info ] memory:     3352 KiB firmware-runtime in 4 region(s)
+[info ] memory: kernel image 308 KiB at physical 0xdca7000
+[info ] memory: frame allocator manages 63566 frames of 4 KiB
+[info ] memory: highest usable address 0xfef4000
+[info ] memory: frame self-test passed (257 frames)
+[info ] memory: page tables relocated, kernel image removed from the direct map
+[info ] memory: page-table self-test passed
+[info ] memory: heap self-test passed (1040 KiB mapped)
+[info ] memory: reclaimed 560 KiB from the loader
+[info ] timer: x2APIC timer at 100 Hz (625643 counts per tick)
+[info ] timer: interrupt self-test passed (10 ticks)
+[info ] thread: scheduler self-test passed
+[info ] acpi: 6 tables, 0 rejected
+[info ] acpi: 1 processor(s), of which 1 is used; 1 I/O APIC(s), 5 rerouted interrupts
+[info ] pci: 6 device functions
+[info ] pci: 00:00.0 8086:29c0 host bridge
+[info ] pci: 00:01.0 1234:1111 display
+[info ] pci: 00:02.0 1af4:1001 storage
+[info ] pci: 00:1f.0 8086:2918 ISA bridge
+[info ] pci: 00:1f.2 8086:2922 SATA storage
+[info ] pci: 00:1f.3 8086:2930 SMBus controller
+[info ] keyboard: ready
+[info ] disk: virtio, 23 KiB, read-only
+[info ] video: framebuffer 1280x800 at 0x80000000
+[info ] process: program 'attack', 25288 bytes
+[info ] process: program 'echo', 20648 bytes
+[info ] process: program 'init', 25632 bytes
+[info ] process: 'attack' (2) was asked to stop
+[info ] process: 'attack' (6) was asked to stop
+[info ] process: 'attack' (10) was asked to stop
+[info ] process: 'attack' (14) was asked to stop
+[info ] process: 'echo' (18) was asked to stop
+[info ] process: 'echo' (22) was asked to stop
+[info ] process: 'echo' (23) was asked to stop
+[info ] process: 'echo' (24) was asked to stop
+[info ] process: 'echo' (25) was asked to stop
+[info ] process: 'echo' (26) was asked to stop
+[info ] process: 'echo' (27) was asked to stop
+[info ] process: 'echo' (28) was asked to stop
+[info ] process: 'echo' (29) was asked to stop
+[info ] process: 'echo' (30) was asked to stop
+[info ] process: 'echo' (31) was asked to stop
+[info ] process: 'echo' (32) was asked to stop
+[info ] process: 'echo' (33) was asked to stop
+[info ] process: 'echo' (34) was asked to stop
+[info ] process: 'echo' (35) was asked to stop
+[info ] process: 'echo' (36) was asked to stop
+[info ] process: 'echo' (37) was asked to stop
+[info ] process: 'echo' (38) was asked to stop
+[info ] process: 'echo' (39) was asked to stop
+[info ] process: 'echo' (40) was asked to stop
+[info ] process: 'echo' (41) was asked to stop
+[info ] process: 'attack' (43) was asked to stop
+[info ] process: 'attack' (47) was asked to stop
+[info ] process: 'attack' (49) was asked to stop
+[info ] process: 'attack' (50) was asked to stop
+[info ] process: 'attack' (51) was asked to stop
+[info ] process: 'attack' (52) was asked to stop
+[info ] process: 'attack' (53) was asked to stop
+[info ] process: 'attack' (54) was asked to stop
+[info ] process: 'attack' (55) was asked to stop
+[info ] process: 'attack' (56) was asked to stop
+[info ] process: 'attack' (57) was asked to stop
+[info ] process: 'attack' (58) was asked to stop
+[info ] process: 'attack' (59) was asked to stop
+[info ] process: 'attack' (60) was asked to stop
+[info ] process: 'attack' (61) was asked to stop
+[info ] process: 'attack' (62) was asked to stop
+[info ] process: 'attack' (63) was asked to stop
+[info ] process: 'attack' (64) was asked to stop
+[info ] process: 'attack' (65) was asked to stop
+[info ] process: 'attack' (66) was asked to stop
+[info ] process: 'attack' (67) was asked to stop
+[info ] process: 'attack' (68) was asked to stop
+[info ] process: 'attack' (69) was asked to stop
+[info ] process: 'attack' (70) was asked to stop
+[info ] process: 'attack' (71) was asked to stop
+[info ] process: 'attack' (72) was asked to stop
+[info ] process: 'attack' (73) was asked to stop
+[info ] process: 'attack' (74) was asked to stop
+[info ] process: 'attack' (75) was asked to stop
+[info ] process: 'attack' (76) was asked to stop
+[info ] process: 'attack' (77) was asked to stop
+[info ] process: 'attack' (78) was asked to stop
+[info ] process: 'attack' (79) was asked to stop
+[info ] process: 'attack' (80) was asked to stop
+[info ] process: 'attack' (81) was asked to stop
+[info ] process: 'attack' (82) was asked to stop
+[info ] process: 'attack' (83) was asked to stop
+[info ] process: 'attack' (84) was asked to stop
+[info ] process: 'attack' (85) was asked to stop
+[info ] process: 'attack' (86) was asked to stop
+[info ] process: 'attack' (87) was asked to stop
+[info ] process: 'attack' (88) was asked to stop
+[info ] process: 'attack' (89) was asked to stop
+[info ] process: 'attack' (90) was asked to stop
+[info ] process: 'attack' (91) was asked to stop
+[info ] process: 'attack' (92) was asked to stop
+[info ] process: 'attack' (93) was asked to stop
+[info ] process: 'attack' (94) was asked to stop
+[info ] process: 'attack' (95) was asked to stop
+[info ] process: 'attack' (96) was asked to stop
+[info ] process: 'attack' (97) was asked to stop
+[info ] process: 'attack' (98) was asked to stop
+[info ] process: 'attack' (99) was asked to stop
+[info ] process: 'attack' (100) was asked to stop
+[info ] process: 'attack' (101) was asked to stop
+[info ] process: 'attack' (102) was asked to stop
+[info ] process: 'attack' (103) was asked to stop
+[info ] process: 'attack' (104) was asked to stop
+[info ] process: 'attack' (105) was asked to stop
+[info ] process: 'attack' (106) was asked to stop
+[info ] process: 'attack' (107) was asked to stop
+[info ] process: 'attack' (108) was asked to stop
+[info ] process: 'attack' (109) was asked to stop
+[user ] init: stopping test passed
+[info ] process: init finished
+[info ] memory: 63352 of 63706 frames free
+[info ] boot: boot sequence complete
