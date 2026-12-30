@@ -75,6 +75,8 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - Every address space shares the kernel's upper half. All its top-level entries exist before the first program does, so a later kernel mapping appears everywhere. The kernel refuses to map anything outside them.
 - **Invariant:** the kernel never follows a program's pointer. It checks the range, looks each page up in the program's tables, and copies through the direct map.
 - An exception in a program ends that program. Its handles close at once, which its peers notice, and the reaper releases its memory.
+- A program that holds a handle to a process can stop it ([ADR 0013](DECISIONS/0013-stopping-programs.md)). A busy process ends at the next timer tick, and a waiting one is woken and ends.
+- **Invariant:** a process ends only where it holds nothing in the kernel. Everything that waits on behalf of a program uses `block_unless_stopped`, and gives up when the program has been stopped.
 - `init` and `files` come from the boot archive. Other programs are loaded from the system volume: a program reads the file and passes its contents to the kernel ([ADR 0012](DECISIONS/0012-loading-programs.md)).
 - **Invariant:** the kernel copies a program file before checking it, so that nothing can change it in between. It copies one at a time.
 - **Invariant:** starting a program leaves enough free memory for the kernel heap to grow to its limit, plus 4 MiB. Otherwise it fails.
@@ -83,7 +85,7 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 ### System calls (`syscall.rs`, `abi`)
 
 - Programs use `int 0x80`. Entry goes through the same path as exceptions, on the thread's own kernel stack, with interrupts on during the call.
-- There are eleven calls: exit, log, channel, send, receive, close, start, load, wait, poll and try-send. The `abi` crate documents them. They are not stable.
+- There are twelve calls: exit, log, channel, send, receive, close, start, load, wait, stop, poll and try-send. The `abi` crate documents them. They are not stable.
 - **Invariant:** a program can act only on objects it holds a handle to. Starting programs needs a launcher handle, which only `init` receives. Writing to the log is the one exception, for debugging.
 - Log text from programs is limited to printable ASCII and labelled with the program's name, so it cannot imitate the kernel.
 
@@ -138,7 +140,7 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - Every thread has the same priority, and waking sleepers takes time proportional to the number of threads.
 - The limit on open files is shared by every client, so one program can use it up.
 - Every read is copied three times and carries at most 1016 bytes, and the file service has no cache apart from the last sector.
-- A process cannot be stopped from outside. One that never ends keeps its memory, and `init` ending does not end the others.
+- Stopping a process does not stop the ones it started, and `init` ending does not end the others. If nobody holds a handle to a process, it can no longer be stopped.
 - Processes have one thread, cannot ask for more memory and cannot share any.
 - If the kernel heap runs out during a system call, the kernel panics. The limits above keep programs from causing that, but the calls should fail instead.
 - Empty kernel page tables are not freed, and the heap never shrinks.

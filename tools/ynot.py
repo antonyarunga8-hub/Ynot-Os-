@@ -30,7 +30,7 @@ LOADER_TARGET = "x86_64-unknown-uefi"
 # Needed before the system volume can be read, so in the boot image.
 BOOT_PROGRAMS = ["init", "files"]
 VOLUME_PROGRAMS = ["echo"]
-TEST_PROGRAMS = ["isolation", "attack", "hardware", "storage", "reader"]
+TEST_PROGRAMS = ["isolation", "attack", "hardware", "storage", "reader", "stopping"]
 READY = "boot: boot sequence complete"
 EXIT_SUCCESS, EXIT_FAILURE = 33, 35  # see kernel/arch/x86_64/src/qemu.rs
 
@@ -113,6 +113,13 @@ class Binaries:
         return build_archive({
             "init": self.programs["storage"],
             "files": self.programs["files"],
+        })
+
+    def stopping_archive(self) -> bytes:
+        return build_archive({
+            "init": self.programs["stopping"],
+            "attack": self.programs["attack"],
+            "echo": self.programs["echo"],
         })
 
     def test_archive(self) -> bytes:
@@ -344,7 +351,7 @@ ISOLATED = [
     "init finished",
     READY,
 ]
-FORBIDDEN = ["NOT STOPPED", "ISOLATION FAILED", "HARDWARE FAILED", "STORAGE FAILED",
+FORBIDDEN = ["NOT STOPPED", "ISOLATION FAILED", "HARDWARE FAILED", "STORAGE FAILED", "STOPPING FAILED",
              "keyboard: not available",
              "disk: not available", "disk: stopped", "interrupts are not available",
              "\n[info ] boot: forged"]
@@ -435,6 +442,13 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
         case(f"file service with good and bad clients, {cpu}", kernel, "exit=qemu", EXIT_SUCCESS,
              ["[user ] init: storage test passed", "init finished", READY], cpu=cpu,
              archive=binaries.storage_archive(), disk=storage_volume(binaries))
+    stopped = ["[user ] init: stopping test passed", "init finished", READY]
+    for cpu in ("qemu64", "max"):
+        case(f"stopping programs, {cpu}", kernel, "exit=qemu", EXIT_SUCCESS, stopped, cpu=cpu,
+             archive=binaries.stopping_archive())
+    case("stopping programs without losing memory", faulty, "exit=qemu stress=processes",
+         EXIT_SUCCESS, stopped + ["stress test passed (20 runs)"],
+         archive=binaries.stopping_archive())
     # Interrupts reach the keyboard and the disk differently in each mode.
     for cpu in ("max", "qemu64,-x2apic"):
         case(f"typing and disk reads, {cpu}", kernel, "exit=qemu", EXIT_SUCCESS,
@@ -604,6 +618,7 @@ def reproducible() -> Binaries:
             image = make_image(binaries.loader, binaries.kernel, binaries.archive(), "")
             image += system_volume(binaries) + binaries.test_archive()
             image += binaries.hardware_archive() + binaries.storage_archive()
+            image += binaries.stopping_archive()
             digests.append(hashlib.sha256(image).hexdigest())
     if digests[0] != digests[1]:
         raise ToolError(f"builds differ: {digests[0]} and {digests[1]}")

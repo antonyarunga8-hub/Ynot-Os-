@@ -6,7 +6,7 @@ A platform is listed as working only after a recorded test on it.
 
 | Platform | State | Evidence |
 |---|---|---|
-| QEMU 11.2.0, `q35`, UEFI (edk2), x86-64 | Boots | [M04 snapshot](SNAPSHOTS/M04_PROGRAMS/README.md) |
+| QEMU 11.2.0, `q35`, UEFI (edk2), x86-64 | Boots | [M04 snapshot](SNAPSHOTS/M04_STOPPING/README.md) |
 | Any physical PC | **Never tested** | None |
 | ARM64 | Not started (M7) | None |
 | RISC-V | Not started | None |

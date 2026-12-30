@@ -17,8 +17,8 @@ A milestone is complete only when it meets the [definition of done](../CONTRIBUT
 
 ## Next: the rest of M4
 
-1. Stopping a process from outside.
-2. A simple text console, to use the keyboard for something.
+1. A simple text console, to use the keyboard for something.
+2. A review of M4 against its exit gate.
 
 Writable storage needs its own [decision](DECISIONS/0011-read-only-volumes.md#consequences), and comes after these.
 

@@ -129,6 +129,7 @@ fn perform(process: &Process, number: u64, [a, b, c, d]: [u64; 4]) -> Result<u64
             Ok(process.start_program(name, source, handle(c)?)? as u64)
         }
         call::WAIT => Ok(process.wait_for(handle(a)?)?.encode()),
+        call::STOP => process.stop(handle(a)?).map(|()| 0),
         _ => Err(Error::UnknownCall),
     }
 }

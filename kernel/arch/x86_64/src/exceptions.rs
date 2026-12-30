@@ -272,6 +272,10 @@ extern "C" fn dispatch(frame: &mut TrapFrame) {
         return;
     }
     if frame.vector >= FIRST_INTERRUPT && interrupts::handle(frame.vector) {
+        if from_user {
+            // The only chance to end a program that never calls the kernel.
+            thread::exit_if_stopped();
+        }
         return;
     }
     report(frame);
@@ -288,7 +292,10 @@ fn serve_program(frame: &mut TrapFrame, cr2: u64) -> bool {
         match syscall::handle_call(&process, frame.rax, arguments) {
             Outcome::Return(status, value) => {
                 (frame.rax, frame.rdx) = (status, value);
-                return false;
+                if !process.is_stopping() {
+                    return false;
+                }
+                ExitStatus::Stopped
             }
             Outcome::Exit(status) => status,
         }

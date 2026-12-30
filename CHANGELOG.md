@@ -27,7 +27,8 @@
 - Handles in messages, waiting for several channels at once, and sending without waiting.
 - A read-only volume format with a checksum in every sector, and a file service that runs as an isolated program.
 - Loading programs from the system volume. The boot image now holds only `init` and the file service.
-- Architecture documentation and decision records 0001 to 0012.
+- Stopping a program from outside, whatever it is doing.
+- Architecture documentation and decision records 0001 to 0013.
 
 ### Security
 

@@ -148,6 +148,12 @@ pub fn wait(process: Handle) -> Result<ExitStatus, Error> {
     checked(call::WAIT, [process.0 as u64, 0, 0, 0]).map(ExitStatus::decode)
 }
 
+/// Ends a process, whatever it is doing. Returns before it has ended, so use
+/// [`wait`] afterwards.
+pub fn stop(process: Handle) -> Result<(), Error> {
+    checked(call::STOP, [process.0 as u64, 0, 0, 0]).map(drop)
+}
+
 /// A log line under construction. Text that does not fit is dropped.
 pub struct Line {
     text: [u8; MAX_LOG],

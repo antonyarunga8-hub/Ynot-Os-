@@ -83,6 +83,12 @@ pub enum Source<'a> {
     },
 }
 
+/// Waits on behalf of whoever is running. A program that has been stopped never
+/// sees the error, because it ends when the call does.
+fn wait_for_wake() -> Result<(), Error> {
+    thread::block_unless_stopped().map_err(|_| Error::Closed)
+}
+
 fn wake_waiter(waiter: Option<ThreadId>) {
     if let Some(waiter) = waiter {
         thread::wake(waiter);
@@ -126,7 +132,7 @@ impl Endpoint {
                 Sent::Full(_) if !wait => return Err(Error::WouldWait),
                 Sent::Full(unsent) => message = unsent,
             }
-            thread::block();
+            wait_for_wake()?;
         }
     }
 
@@ -156,7 +162,7 @@ impl Endpoint {
                 Received::Closed => return Err(Error::Closed),
                 Received::TooLong => return Err(Error::TooLong),
                 Received::NoRoom => return Err(Error::LimitReached),
-                Received::Empty => thread::block(),
+                Received::Empty => wait_for_wake()?,
             }
         }
     }
@@ -177,12 +183,34 @@ impl Drop for Endpoint {
     }
 }
 
+/// The part of a process that outlives it.
+struct Fate {
+    ended: Completion<ExitStatus>,
+    stopping: AtomicBool,
+}
+
+/// A process as seen by whoever holds a handle to it.
+#[derive(Clone)]
+pub struct Child {
+    fate: Arc<Fate>,
+    /// Identifiers are not reused, so this is harmless once the thread is gone.
+    thread: ThreadId,
+}
+
+impl Child {
+    fn stop(&self) {
+        // In this order, so that the thread sees the first after the second.
+        self.fate.stopping.store(true, Ordering::Release);
+        thread::wake(self.thread);
+    }
+}
+
 /// What a handle can refer to.
 #[derive(Clone)]
 pub enum Object {
     Endpoint(Arc<Endpoint>),
-    /// Another process, which the holder may wait for.
-    Process(Arc<Completion<ExitStatus>>),
+    /// Another process, which the holder may wait for and stop.
+    Process(Child),
     /// The right to start programs.
     Launcher,
 }
@@ -192,7 +220,7 @@ pub struct Process {
     pub name: Name,
     pub space: UserSpace,
     handles: KernelLock<HandleTable<Object>>,
-    ended: Arc<Completion<ExitStatus>>,
+    fate: Arc<Fate>,
     /// Last, so that the memory is released first.
     _slot: Slot,
 }
@@ -246,7 +274,7 @@ fn start(
     name: Name,
     source: Source<'_>,
     give: impl FnOnce() -> Vec<Object>,
-) -> Result<Arc<Completion<ExitStatus>>, Error> {
+) -> Result<Child, Error> {
     let slot = Slot::take()?;
     let loading = Loading::begin();
     let (space, entry) = match source {
@@ -268,13 +296,16 @@ fn start(
         }
     };
     drop(loading);
-    let ended = Arc::new(Completion::new());
+    let fate = Arc::new(Fate {
+        ended: Completion::new(),
+        stopping: AtomicBool::new(false),
+    });
     let process = Process {
         id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
         name,
         space,
         handles: KernelLock::new(HandleTable::new(MAX_HANDLES)),
-        ended: ended.clone(),
+        fate: fate.clone(),
         _slot: slot,
     };
     let prepared = thread::prepare(name).map_err(|_| Error::OutOfMemory)?;
@@ -291,8 +322,8 @@ fn start(
         stack: STACK_TOP - 8,
         argument: argument as u64,
     };
-    prepared.launch(process, start);
-    Ok(ended)
+    let thread = prepared.launch(process, start);
+    Ok(Child { fate, thread })
 }
 
 impl Process {
@@ -392,7 +423,9 @@ impl Process {
             if ready != 0 {
                 return ready;
             }
-            thread::block();
+            if wait_for_wake().is_err() {
+                return 0;
+            }
         }
     }
 
@@ -419,29 +452,50 @@ impl Process {
         }
         // Only this process's one thread uses the table, so there is still room
         // afterwards, and `give` is still there.
-        let ended = start(name, source, || {
+        let child = start(name, source, || {
             self.handles.lock().remove(give).into_iter().collect()
         })?;
-        let inserted = self.handles.lock().insert(Object::Process(ended));
+        let inserted = self.handles.lock().insert(Object::Process(child));
         inserted.map_err(|_| Error::LimitReached)
     }
 
-    pub fn wait_for(&self, handle: u32) -> Result<ExitStatus, Error> {
+    fn child(&self, handle: u32) -> Result<Child, Error> {
         match self.object(handle)? {
-            Object::Process(ended) => Ok(ended.wait()),
+            Object::Process(child) => Ok(child),
             _ => Err(Error::BadHandle),
         }
+    }
+
+    pub fn wait_for(&self, handle: u32) -> Result<ExitStatus, Error> {
+        let child = self.child(handle)?;
+        // As for `wait_for_wake`.
+        child.fate.ended.wait_for_program().ok_or(Error::Closed)
+    }
+
+    pub fn stop(&self, handle: u32) -> Result<(), Error> {
+        self.child(handle).map(|child| child.stop())
+    }
+
+    /// Whether it must end as soon as it holds nothing in the kernel.
+    pub fn is_stopping(&self) -> bool {
+        self.fate.stopping.load(Ordering::Acquire)
     }
 
     /// Closes everything the process held and reports how it ended. Its thread
     /// must exit straight afterwards; its memory is released after that.
     pub fn finish(&self, status: ExitStatus) {
-        if let ExitStatus::Faulted(_) = status {
-            error!("process", "'{}' ({}) was stopped", self.name, self.id);
+        match status {
+            ExitStatus::Exited(_) => {}
+            ExitStatus::Faulted(_) => {
+                error!("process", "'{}' ({}) was stopped", self.name, self.id);
+            }
+            ExitStatus::Stopped => {
+                info!("process", "'{}' ({}) was asked to stop", self.name, self.id);
+            }
         }
         let handles: Vec<_> = self.handles.lock().take_all();
         drop(handles);
-        self.ended.finish(status);
+        self.fate.ended.finish(status);
     }
 }
 
@@ -470,5 +524,5 @@ pub fn run_init() -> Result<ExitStatus, Error> {
         connect("disk", virtio_block::serve)?,
     ]);
     let name = Name::new(b"init").ok_or(Error::NotFound)?;
-    Ok(start(name, Source::Archive, || handles)?.wait())
+    Ok(start(name, Source::Archive, || handles)?.fate.ended.wait())
 }

@@ -14,6 +14,7 @@ Tests run the actual operating system. Compiling is not evidence that something 
 | Devices | A program reads every sector of a disk with known contents, tries bad requests, then checks a line typed on the keyboard. Runs with both interrupt modes | Same |
 | File service | Listing and reading files of awkward sizes, paths that try to escape, bad requests, a client that never reads its answers, more clients than fit, four programs reading at once, and a damaged sector. Separately, a missing disk, a blank disk and a damaged volume | Same |
 | Program files | Programs loaded from a volume, and files that are damaged, invalid, too large, hostile or greedy for memory | Same |
+| Stopping programs | In every state that a program can be in, more of them than can exist at once, and 20 times over without losing a page | Same |
 | Loader rejection | Truncated and invalid kernels | Same |
 | Reproducibility | Two builds in different directories give identical images | `tools/ynot.py repro` |
 
@@ -28,6 +29,8 @@ Isolation tests are checked too. When they were written, protections were remove
 - the ban on floating-point and vector instructions. Vector instructions are blocked by two settings, and the test notices only when both are gone.
 
 The device test was checked in the same way: it fails if the keyboard's interrupt or the disk's is cut off. So were the file service and handles in messages, by removing one protection at a time: dropping silent clients, closing unwanted handles, checking checksums, both rules about channel ends on their way, and closing unread handles. For program files: the launcher check, the ban on kernel addresses, and the memory kept for the kernel. The first version of that last test did not notice, and was corrected.
+
+Stopping was checked by removing each of the four places that make it work: the check after an interrupt, the check while waiting, the check after a system call, and the wake. A fifth check, before a program first runs, only ends it sooner, and no test depends on it.
 
 ## Not covered yet
 

@@ -8,7 +8,9 @@ use core::hint::black_box;
 use core::ptr::{addr_of, addr_of_mut};
 use ynot_programs::churn;
 use ynot_user::abi::{Error, MAX_LOG, MAX_MESSAGE, NO_HANDLE, STACK_TOP, call};
-use ynot_user::{Handle, channel, close, log, raw_call, receive, send};
+use ynot_user::{
+    Handle, channel, close, log, poll, raw_call, receive, receive_handle, send, stop, wait,
+};
 
 ynot_user::program!(main);
 
@@ -87,6 +89,14 @@ fn attack(channel: Handle, seed: u8, name: &str) -> u32 {
             "spin" => loop {
                 asm!("pause");
             },
+            // For being stopped in every state that a program can be in.
+            "call-forever" => loop {
+                let _ = close(Handle(999));
+            },
+            "send-forever" => while send(channel, b"more").is_ok() {},
+            "poll-forever" => drop(poll(&[channel])),
+            "wait-forever" => return with_process(channel, |p| wait(p).map(drop)),
+            "stop-self" => return with_process(channel, stop),
             "system-calls" => return bad_system_calls(channel),
             "alignment-flag" => return alignment_flag(),
             "wild-stack" => return wild_stack(),
@@ -101,6 +111,16 @@ fn attack(channel: Handle, seed: u8, name: &str) -> u32 {
         }
     }
     93
+}
+
+/// Uses a process handle that arrives in a message. Says so if it gets past it.
+fn with_process(channel: Handle, action: fn(Handle) -> Result<(), Error>) -> u32 {
+    let Ok((_, Some(process))) = receive_handle(channel, &mut [0; 8]) else {
+        return 94;
+    };
+    let _ = action(process);
+    let _ = send(channel, b"still here");
+    95
 }
 
 /// The address of something in read-only data.
@@ -225,6 +245,8 @@ fn bad_system_calls(channel: Handle) -> u32 {
         (call::CLOSE, [closed, 0, 0, 0], Error::BadHandle),
         (call::CLOSE, [none, 0, 0, 0], Error::BadHandle),
         (call::WAIT, [own, 0, 0, 0], Error::BadHandle),
+        (call::STOP, [own, 0, 0, 0], Error::BadHandle),
+        (call::STOP, [none, 0, 0, 0], Error::BadHandle),
         // Starting a program without the right to.
         (call::START, [own, good, 0, none], Error::BadHandle),
         (call::START, [0, good, 4, none], Error::BadHandle),

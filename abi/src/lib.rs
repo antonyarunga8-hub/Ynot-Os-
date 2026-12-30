@@ -55,6 +55,9 @@ pub mod call {
     /// [`NO_HANDLE`]: super::NO_HANDLE
     /// [`ProgramFile`]: super::ProgramFile
     pub const LOAD: u64 = 10;
+    /// (process). Ends it, whatever it is doing. Returns at once; use [`WAIT`]
+    /// to know when it has ended. Does nothing if it already has.
+    pub const STOP: u64 = 11;
 }
 
 /// Describes a program to load, which must follow the same rules as the ones in
@@ -129,23 +132,29 @@ pub enum ExitStatus {
     Exited(u32),
     /// Stopped by the kernel after this processor exception.
     Faulted(u8),
+    /// Ended by a program that holds a handle to it.
+    Stopped,
 }
 
 const FAULTED: u64 = 1 << 32;
+const STOPPED: u64 = 2 << 32;
 
 impl ExitStatus {
     pub fn encode(self) -> u64 {
         match self {
             Self::Exited(code) => code as u64,
             Self::Faulted(vector) => FAULTED | vector as u64,
+            Self::Stopped => STOPPED,
         }
     }
 
     pub fn decode(value: u64) -> Self {
-        if value & FAULTED == 0 {
-            Self::Exited(value as u32)
-        } else {
+        if value & STOPPED != 0 {
+            Self::Stopped
+        } else if value & FAULTED != 0 {
             Self::Faulted(value as u8)
+        } else {
+            Self::Exited(value as u32)
         }
     }
 }
@@ -161,6 +170,7 @@ mod tests {
             ExitStatus::Exited(u32::MAX),
             ExitStatus::Faulted(0),
             ExitStatus::Faulted(14),
+            ExitStatus::Stopped,
         ] {
             assert_eq!(ExitStatus::decode(status.encode()), status);
         }

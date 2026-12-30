@@ -4,7 +4,7 @@ An independent operating system with its own boot loader and its own kernel. It 
 
 **Status: early prototype.** The kernel boots in the QEMU emulator, handles exceptions and timer interrupts, manages its own memory, and runs isolated programs that exchange messages. It has simple drivers for a keyboard, a read-only virtual disk, a serial port, a timer and a basic screen. A service outside the kernel reads files and programs from a read-only volume. It has no writable storage, network or user interface yet, and it has never been run on physical hardware.
 
-![Boot log of the Ynot OS kernel, captured from QEMU](docs/SNAPSHOTS/M04_PROGRAMS/screen.png)
+![Boot log of the Ynot OS kernel, captured from QEMU](docs/SNAPSHOTS/M04_STOPPING/screen.png)
 
 ## Try it
 
