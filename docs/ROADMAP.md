@@ -8,16 +8,19 @@ A milestone is complete only when it meets the [definition of done](../CONTRIBUT
 | M1 Boot | Kernel boots in QEMU and produces diagnostics | Merged, working in QEMU. **Open:** tag |
 | M2 Kernel foundations | Memory and exception tests pass reliably | Merged, working in QEMU. **Open:** tag |
 | M3 Processes | Isolated tasks run and communicate | Merged, working in QEMU: threads, isolated programs, system calls and channels. **Open:** tag |
-| M4 System services | Services run on virtual hardware | Every part works in QEMU: keyboard, read-only disk and network drivers, isolated file and network services, programs loaded from disk, and a text console. **Open:** merge, a CI run on GitHub, tag. See the [review](REVIEWS/M04.md) |
-| M5 Graphics and desktop | Interactive desktop | Not started |
+| M4 System services | Services run on virtual hardware | Merged, working in QEMU: keyboard, read-only disk and network drivers, isolated file and network services, programs loaded from disk, and a text console. **Open:** tag. See the [review](REVIEWS/M04.md) |
+| M5 Graphics and desktop | Interactive desktop | Started: programs can share memory |
 | M6 Application ecosystem | Independently built applications install and run | Not started |
 | M7 Universal architecture | ARM64 build and adaptive interface | Not started |
 | M8 Security and ecosystem | Security review and end-to-end tests | Not started |
 | M9 Public release | Reproducible release with verified claims | Not started |
 
-## Next: finishing M4, then M5
+## Next: the rest of M5
 
-The work on M4 needs to be merged and to pass CI. M5 then starts with a decision on how programs share memory, which drawing windows needs and larger network packets would use.
+1. **A display service**: gets the screen's pixels, and shows pictures that programs draw in shared memory.
+2. **A mouse driver**, so that there is something to point with.
+3. **Windows**: several programs on the screen at once, with keys and clicks going to the right one.
+4. **A desktop**: starting programs, and the console in a window.
 
 Writable storage needs its own [decision](DECISIONS/0011-read-only-volumes.md#consequences), and is recommended before M6.
 

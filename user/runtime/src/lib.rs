@@ -4,6 +4,7 @@
 
 pub mod devices;
 pub mod files;
+pub mod memory;
 pub mod network;
 
 pub use ynot_abi as abi;

@@ -33,7 +33,8 @@
 - A [review of M4](docs/REVIEWS/M04.md), which found that networking was still missing.
 - A common interface for PCI drivers, a virtio network driver, and time limits when waiting.
 - A network service that runs as an isolated program: DHCP, ARP, IPv4, ping and UDP. The console has `network` and `ping`.
-- Architecture documentation and decision records 0001 to 0016.
+- Shared memory: programs can create it, and give each other the right to write it or only to read it.
+- Architecture documentation and decision records 0001 to 0017.
 
 ### Changed
 

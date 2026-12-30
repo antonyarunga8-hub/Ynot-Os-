@@ -9,6 +9,7 @@
 
 pub mod devices;
 pub mod files;
+pub mod memory;
 pub mod network;
 
 pub const VECTOR: u8 = 0x80;
@@ -65,6 +66,19 @@ pub mod call {
     pub const STOP: u64 = 11;
     /// () -> milliseconds since the system started.
     pub const TIME: u64 = 12;
+    /// (bytes) -> new shared memory, filled with zeros. The size is rounded up to
+    /// whole pages, and to at least one.
+    pub const MEMORY: u64 = 13;
+    /// (memory) -> another handle to the same memory, which allows only reading.
+    pub const VIEW: u64 = 14;
+    /// (memory) -> an encoded [`Mapping`]. Makes the memory appear in this
+    /// program, writable if the handle allows it. It stays until [`UNMAP`], even
+    /// if every handle is closed.
+    ///
+    /// [`Mapping`]: super::memory::Mapping
+    pub const MAP: u64 = 15;
+    /// (address of a region). The memory disappears from this program.
+    pub const UNMAP: u64 = 16;
 }
 
 /// Describes a program to load, which must follow the same rules as the ones in
@@ -125,7 +139,7 @@ errors! {
     TooLong = 4,
     /// The other end of the channel is gone.
     Closed = 5,
-    /// Too many handles or processes.
+    /// Too many handles, processes or mappings.
     LimitReached = 6,
     OutOfMemory = 7,
     NotFound = 8,

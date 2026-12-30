@@ -7,7 +7,9 @@ use core::arch::asm;
 use core::hint::black_box;
 use core::ptr::{addr_of, addr_of_mut};
 use ynot_programs::churn;
+use ynot_user::abi::memory::{MAX_MEMORY, region_address};
 use ynot_user::abi::{Error, MAX_LOG, MAX_MESSAGE, NO_HANDLE, STACK_TOP, call};
+use ynot_user::memory::{SharedMemory, open};
 use ynot_user::{
     Handle, channel, close, log, poll, raw_call, receive, receive_handle, send, stop, wait,
 };
@@ -112,10 +114,60 @@ fn attack(channel: Handle, seed: u8, name: &str) -> u32 {
                 let _ = log("line\n[info ] boot: forged \x1b[2J");
                 return 0;
             }
+            "share" => return share(channel),
+            "write-shared" => write(shared(channel).address()),
+            "execute-shared" => execute(shared(channel).address()),
+            "past-shared" => {
+                let memory = shared(channel);
+                read(memory.address() + 4 * memory.len() as u64);
+            }
+            "after-unmap" => {
+                let memory = shared(channel);
+                let address = memory.address();
+                // Works, and puts it in the processor's translation cache.
+                read(address);
+                drop(memory);
+                read(address);
+            }
+            "unmapped-shared" => {
+                let _ = receive_handle(channel, &mut [0; 8]);
+                read(region_address(0));
+            }
+            "hold-shared" => {
+                let memory = shared(channel);
+                let _ = send(channel, b"ready");
+                loop {
+                    memory.set(1, memory.get(1).wrapping_add(1));
+                }
+            }
             _ => return 92,
         }
     }
     93
+}
+
+/// Maps the memory that arrives in a message.
+fn shared(channel: Handle) -> SharedMemory {
+    let given = receive_handle(channel, &mut [0; 8]).map(|(_, given)| given);
+    let memory = given.ok().flatten().and_then(|handle| open(handle).ok());
+    memory.expect("shared memory")
+}
+
+/// Keeps the rules: changes the last word, then sees a change in the middle.
+fn share(channel: Handle) -> u32 {
+    let memory = shared(channel);
+    let last = memory.len() - 1;
+    if memory.get(0) != 0x1234 {
+        return 1;
+    }
+    memory.set(last, memory.get(0) + 1);
+    let _ = send(channel, b"ready");
+    let _ = receive(channel, &mut [0; 8]);
+    if memory.get(last / 2) == 0x4321 && memory.get(0) == 0x1234 {
+        0
+    } else {
+        2
+    }
 }
 
 /// Uses a process handle that arrives in a message. Says so if it gets past it.
@@ -218,7 +270,7 @@ fn bad_system_calls(channel: Handle) -> u32 {
     let none = NO_HANDLE as u64;
     let cases = [
         // The first number after the last call.
-        (call::TIME + 1, [0; 4], Error::UnknownCall),
+        (call::UNMAP + 1, [0; 4], Error::UnknownCall),
         (1000, [0; 4], Error::UnknownCall),
         (u64::MAX, [u64::MAX; 4], Error::UnknownCall),
         // Reading memory that is not the program's.
@@ -270,6 +322,20 @@ fn bad_system_calls(channel: Handle) -> u32 {
             [own, DIRECT_MAP, 1, none],
             Error::BadAddress,
         ),
+        // Shared memory that is too large, or is something else.
+        (
+            call::MEMORY,
+            [MAX_MEMORY as u64 + 1, 0, 0, 0],
+            Error::TooLong,
+        ),
+        (call::MEMORY, [u64::MAX, 0, 0, 0], Error::TooLong),
+        (call::VIEW, [own, 0, 0, 0], Error::BadHandle),
+        (call::VIEW, [none, 0, 0, 0], Error::BadHandle),
+        (call::MAP, [own, 0, 0, 0], Error::BadHandle),
+        (call::MAP, [closed, 0, 0, 0], Error::BadHandle),
+        (call::UNMAP, [region_address(0), 0, 0, 0], Error::BadAddress),
+        (call::UNMAP, [code & !0xFFF, 0, 0, 0], Error::BadAddress),
+        (call::UNMAP, [KERNEL_IMAGE, 0, 0, 0], Error::BadAddress),
         // Waiting for a list that is not the program's memory, or too long.
         (call::POLL, [KERNEL_IMAGE, 4, 0, 0], Error::BadAddress),
         (call::POLL, [good, 65, 0, 0], Error::TooLong),
