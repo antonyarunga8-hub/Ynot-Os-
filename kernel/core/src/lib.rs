@@ -5,6 +5,7 @@
 
 extern crate alloc;
 
+pub mod acpi;
 pub mod archive;
 pub mod channel;
 pub mod cmdline;
@@ -13,5 +14,6 @@ mod font;
 pub mod frames;
 pub mod handles;
 pub mod heap;
+pub mod pci;
 pub mod scheduler;
 pub mod sync;

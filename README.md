@@ -2,9 +2,9 @@
 
 An independent operating system with its own boot loader and its own kernel. It is not a Linux distribution, an Android fork or a desktop theme.
 
-**Status: early prototype.** The kernel boots in the QEMU emulator, handles exceptions and timer interrupts, manages its own memory, and runs isolated programs that exchange messages. Its only drivers are for a serial port, a timer and a basic screen. It has no filesystem, network or user interface yet, and it has never been run on physical hardware.
+**Status: early prototype.** The kernel boots in the QEMU emulator, handles exceptions and timer interrupts, manages its own memory, and runs isolated programs that exchange messages. It lists the PCI devices it finds, but its only drivers are for a serial port, a timer and a basic screen. It has no filesystem, network or user interface yet, and it has never been run on physical hardware.
 
-![Boot log of the Ynot OS kernel, captured from QEMU](docs/SNAPSHOTS/M03_PROCESSES/screen.png)
+![Boot log of the Ynot OS kernel, captured from QEMU](docs/SNAPSHOTS/M04_DEVICES/screen.png)
 
 ## Try it
 

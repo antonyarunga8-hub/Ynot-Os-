@@ -5,8 +5,8 @@ Tests run the actual operating system. Compiling is not evidence that something 
 | Level | What it covers | Where |
 |---|---|---|
 | Unit | Portable logic, on the host | `abi`, `boot/protocol`, `boot/elf`, `kernel/core`, `kernel/arch/x86_64/paging` |
-| Randomised | Corrupted kernel headers and program archives; the frame allocator, page tables, heap and scheduling policy under random use | Same crates |
-| Boot | The release kernel, repeated, with minimal and full CPU features, both APIC modes, and RAM above 4 GiB | `tools/ynot.py boot-test` |
+| Randomised | Corrupted kernel headers, program archives and ACPI tables; the frame allocator, page tables, heap and scheduling policy under random use | Same crates |
+| Boot | The release kernel, repeated, with minimal and full CPU features, both APIC modes, RAM above 4 GiB, an older chipset, and devices behind a PCI bridge | `tools/ynot.py boot-test` |
 | Fault injection | Twenty deliberate faults, each of which must be stopped and reported | Same |
 | Stress | Every free frame is taken and overwritten, then the kernel must still work. This would expose memory reclaimed while still in use. Separately, 400 short-lived threads allocate, sleep and compute, and `init` runs 20 times without losing a page | Same |
 | Isolation | A hostile program makes 28 attacks on the release kernel while another never gives up the processor. See [security](SECURITY_ARCHITECTURE.md#isolation-of-programs) | Same |

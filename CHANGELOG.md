@@ -21,7 +21,8 @@
 - Eight system calls, a handle table for each process, and message channels between processes.
 - A program archive in the boot image (boot protocol version 2), and the first programs: `init` and `echo`.
 - A test image in which a hostile program attacks the release kernel.
-- Architecture documentation and decision records 0001 to 0008.
+- Device discovery: ACPI tables for processors and interrupt routing, and a list of PCI devices.
+- Architecture documentation and decision records 0001 to 0009.
 
 ### Security
 

@@ -8,17 +8,17 @@ A milestone is complete only when it meets the [definition of done](../CONTRIBUT
 | M1 Boot | Kernel boots in QEMU and produces diagnostics | Merged, working in QEMU. **Open:** tag |
 | M2 Kernel foundations | Memory and exception tests pass reliably | Merged, working in QEMU. **Open:** tag |
 | M3 Processes | Isolated tasks run and communicate | Working in QEMU: threads, isolated programs, system calls and channels. **Open:** review, merge and tag |
-| M4 System services | Services run on virtual hardware | Not started |
+| M4 System services | Services run on virtual hardware | Started: devices are found. No drivers or services yet |
 | M5 Graphics and desktop | Interactive desktop | Not started |
 | M6 Application ecosystem | Independently built applications install and run | Not started |
 | M7 Universal architecture | ARM64 build and adaptive interface | Not started |
 | M8 Security and ecosystem | Security review and end-to-end tests | Not started |
 | M9 Public release | Reproducible release with verified claims | Not started |
 
-## Next: M4
+## Next: the rest of M4
 
-1. Read the ACPI tables and enumerate PCI devices.
-2. Decide where drivers run, which needs shared memory and interrupt delivery to programs if they run outside the kernel.
+1. Agree where drivers run ([proposal](DECISIONS/0009-where-drivers-run.md)).
+2. Device interrupts through the I/O APIC.
 3. Keyboard input and a virtual disk, on QEMU's devices first.
 4. A read-only filesystem, so that programs no longer come from the boot archive.
 5. Stopping a process from outside, and passing handles in messages. Services need both.

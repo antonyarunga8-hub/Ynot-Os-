@@ -39,6 +39,17 @@ pub unsafe fn in8(port: u16) -> u8 {
     value
 }
 
+/// # Safety
+/// As for [`in8`].
+pub unsafe fn in32(port: u16) -> u32 {
+    let value;
+    // SAFETY: guaranteed by the caller.
+    unsafe {
+        asm!("in eax, dx", in("dx") port, out("eax") value, options(nomem, nostack, preserves_flags))
+    }
+    value
+}
+
 macro_rules! control_register {
     ($read:ident, $write:ident, $name:literal) => {
         #[allow(dead_code)]
