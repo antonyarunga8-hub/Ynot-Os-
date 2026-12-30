@@ -48,6 +48,8 @@ pub struct Console<S> {
     cells: [[u8; MAX_COLUMNS]; MAX_ROWS],
     /// The row continues the one above it.
     continues: [bool; MAX_ROWS],
+    /// Something else is on the screen, so only `cells` change.
+    covered: bool,
 }
 
 impl<S: Surface> Console<S> {
@@ -73,6 +75,7 @@ impl<S: Surface> Console<S> {
             row: 0,
             cells: [[b' '; MAX_COLUMNS]; MAX_ROWS],
             continues: [false; MAX_ROWS],
+            covered: false,
         })
     }
 
@@ -81,6 +84,13 @@ impl<S: Surface> Console<S> {
             return;
         }
         self.cells[row][column] = byte;
+        if !self.covered {
+            self.draw_cell(column, row);
+        }
+    }
+
+    fn draw_cell(&mut self, column: usize, row: usize) {
+        let byte = self.cells[row][column];
         let scale = self.scale;
         let x = MARGIN + column * CELL_WIDTH * scale;
         let y = MARGIN + row * CELL_HEIGHT * scale;
@@ -91,6 +101,32 @@ impl<S: Surface> Console<S> {
                 if bits >> (GLYPH_WIDTH - 1 - dx) & 1 == 1 {
                     self.surface
                         .fill(x + dx * scale, y + dy * scale, scale, scale, FOREGROUND);
+                }
+            }
+        }
+    }
+
+    /// For drawing something else, after [`Self::cover`].
+    pub fn surface(&mut self) -> &mut S {
+        &mut self.surface
+    }
+
+    /// Stops drawing, but remembers what should be on the screen.
+    pub fn cover(&mut self) {
+        self.covered = true;
+    }
+
+    /// Draws everything again, if it was covered.
+    pub fn uncover(&mut self) {
+        if !core::mem::take(&mut self.covered) {
+            return;
+        }
+        let (width, height) = (self.surface.width(), self.surface.height());
+        self.surface.fill(0, 0, width, height, BACKGROUND);
+        for row in 0..self.rows {
+            for column in 0..self.columns {
+                if self.cells[row][column] != b' ' {
+                    self.draw_cell(column, row);
                 }
             }
         }
@@ -280,6 +316,26 @@ mod tests {
         // A fresh screen looks the same, so nothing was left behind.
         let mut fresh = small();
         fresh.write_text(b"x");
+        assert!(c.surface.lit == fresh.surface.lit);
+    }
+
+    #[test]
+    fn text_comes_back_after_being_covered() {
+        let mut c = small();
+        c.write_text(b"before");
+        c.cover();
+        let (width, height) = (c.surface.width, c.surface.height);
+        c.surface().fill(0, 0, width, height, FOREGROUND);
+        c.write_text(b"\nduring");
+        assert!(c.surface.lit.iter().all(|lit| *lit), "text on a picture");
+        c.uncover();
+        let mut fresh = small();
+        fresh.write_text(b"before\nduring");
+        assert!(c.surface.lit == fresh.surface.lit);
+        // Later text appears at once, and uncovering again changes nothing.
+        c.write_text(b"!");
+        fresh.write_text(b"!");
+        c.uncover();
         assert!(c.surface.lit == fresh.surface.lit);
     }
 

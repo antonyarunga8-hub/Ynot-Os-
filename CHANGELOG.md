@@ -34,7 +34,9 @@
 - A common interface for PCI drivers, a virtio network driver, and time limits when waiting.
 - A network service that runs as an isolated program: DHCP, ARP, IPv4, ping and UDP. The console has `network` and `ping`.
 - Shared memory: programs can create it, and give each other the right to write it or only to read it.
-- Architecture documentation and decision records 0001 to 0017.
+- A display driver, and a display service that runs as an isolated program and puts the pictures of several programs on the screen. The console has `draw`.
+- A sample program that draws, `mandelbrot`.
+- Architecture documentation and decision records 0001 to 0018.
 
 ### Changed
 

@@ -94,6 +94,8 @@ pub enum Command<'a> {
     List(&'a str),
     Show(&'a str),
     Run(&'a str),
+    /// As `Run`, and the program may show a picture.
+    Draw(&'a str),
     Network,
     Ping(Ipv4Addr),
     Clear,
@@ -123,6 +125,7 @@ impl<'a> Command<'a> {
             ("list", _) => Self::List(path(argument)),
             ("show", false) => Self::Show(path(argument)),
             ("run", false) => Self::Run(argument),
+            ("draw", false) => Self::Draw(argument),
             ("network", true) => Self::Network,
             ("ping", _) => match argument.parse() {
                 Ok(address) => Self::Ping(address),
@@ -133,6 +136,7 @@ impl<'a> Command<'a> {
             ("show", true) => Self::Usage("show FILE"),
             ("run", true) => Self::Usage("run PROGRAM"),
             ("help", false) => Self::Usage("help"),
+            ("draw", true) => Self::Usage("draw PROGRAM"),
             ("network", false) => Self::Usage("network"),
             ("clear", false) => Self::Usage("clear"),
             ("exit", false) => Self::Usage("exit"),
@@ -241,6 +245,8 @@ mod tests {
             ("show", Usage("show FILE")),
             ("run echo", Run("echo")),
             ("run", Usage("run PROGRAM")),
+            ("draw mandelbrot", Draw("mandelbrot")),
+            ("draw", Usage("draw PROGRAM")),
             ("exit now", Usage("exit")),
             ("network", Network),
             ("ping 10.0.2.2", Ping(Ipv4Addr::new(10, 0, 2, 2))),

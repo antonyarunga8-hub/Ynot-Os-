@@ -18,6 +18,7 @@ Tests run the actual operating system. Compiling is not evidence that something 
 | Stopping programs | In every state that a program can be in, more of them than can exist at once, and 20 times over without losing a page | Same |
 | Shared memory | Rules kept and broken by a second program, memory that outlives its creator, every limit, and a program that takes all it can. Also with 128 MiB, and 20 times over without losing a page | Same |
 | Console | A whole session at an emulated keyboard: every command, mistakes, Ctrl+C on a waiting and on a busy program, and programs that crash, flood the screen or try to erase it. What the screen shows is read from its pixels. Also on a small screen, without a keyboard, without a screen, and with a kernel crash | Same |
+| Display | Pictures in front of each other, changed in part, and removed; text that is written while covered; and an [attack](SECURITY_ARCHITECTURE.md#display). Both interrupt modes. Separately, a program that draws from the console, whose pixels are calculated again in Python, on two screen sizes, during a kernel crash, without a screen, and without the display service | Same |
 | Loader rejection | Truncated and invalid kernels | Same |
 | Reproducibility | Two builds in different directories give identical images | `tools/ynot.py repro` |
 
@@ -41,7 +42,12 @@ The network was checked by breaking ten things in turn: waking the driver, givin
 
 Shared memory was checked by nine breakages: writable views, views of views, executable memory, translations that are not flushed, mappings that do not keep memory alive, not unmapping at the end, never releasing, no limit on the total, and no reserve for other programs. At first nothing noticed the last two. The first gap led to the reserve and to the test with 128 MiB, the second to a test that claims memory without mapping it.
 
+The display was checked by thirteen breakages: parts, picture sizes and memory sizes that the driver or the service does not check (six), text drawn over a picture, text that does not come back, a crash report that leaves the picture, red and blue swapped, the wrong order of pictures, a picture that stays after its program, and keeping clients that do not read. The test noticed each. Four of them made the test tool itself fail when the emulator switched off, so it now reports that as a failed test, with the log.
+
 ## Not covered yet
+
+- Screens whose pixels are stored red first. QEMU only offers blue first.
+- Drivers and speed of real graphics cards.
 
 - Real networks. The service has only met QEMU's network and our own test machine.
 - Renewing or losing an address in the running system. Only unit tests cover that.

@@ -1,6 +1,6 @@
 //! The first program. It starts the file service, shows what is on the system
 //! volume, loads a program from there and checks that they can talk. Then it
-//! starts the network service and the console, and ends when the console does.
+//! starts the network and display services and the console, and ends when the console does.
 #![no_std]
 #![no_main]
 
@@ -9,7 +9,7 @@ use ynot_user::abi::devices::init;
 use ynot_user::abi::files::{FileError, Kind, MAX_FILE_NAME};
 use ynot_user::abi::{Error, ExitStatus};
 use ynot_user::files::{entry, load_program, mount, open, read_start};
-use ynot_user::{Handle, channel, close, print, receive, send, send_handle, start, wait};
+use ynot_user::{Handle, Line, channel, close, print, receive, send, send_handle, start, wait};
 
 ynot_user::program!(main);
 
@@ -41,9 +41,10 @@ fn run(launcher: Handle) -> Result<bool, Error> {
     match mount(root, Handle(init::DISK)).and_then(|()| show(root)) {
         Ok(()) => {
             good = talk_to_echo(launcher, root)?;
-            let (network, service) = start_network(launcher, root)?;
-            run_console(launcher, root, network)?;
-            if let Some(service) = service {
+            let (network, first) = start_service(launcher, root, "network", init::NETWORK)?;
+            let (display, second) = start_service(launcher, root, "display", init::DISPLAY)?;
+            run_console(launcher, root, [network, display])?;
+            for service in [first, second].into_iter().flatten() {
                 good &= wait(service)? == ExitStatus::Exited(0);
             }
         }
@@ -97,21 +98,27 @@ fn talk_to_echo(launcher: Handle, root: Handle) -> Result<bool, Error> {
     Ok(wait(echo)? == ExitStatus::Exited(0))
 }
 
-/// Gives the network card to the network service. Returns a channel to the
-/// service, which is closed if there is none, and its process.
-fn start_network(launcher: Handle, root: Handle) -> Result<(Handle, Option<Handle>), Error> {
+/// Starts a service from the system volume and gives it a device. Returns a
+/// channel to the service, which is closed if there is none, and its process.
+fn start_service(
+    launcher: Handle,
+    root: Handle,
+    name: &str,
+    device: u32,
+) -> Result<(Handle, Option<Handle>), Error> {
     // SAFETY: as in `talk_to_echo`.
     let buffer = unsafe { &mut *addr_of_mut!(PROGRAM) };
     let (ours, theirs) = channel()?;
-    let path = "programs/network";
-    match load_program(launcher, root, path, "network", buffer, theirs) {
+    let path = Line::new(format_args!("programs/{name}"));
+    let path = core::str::from_utf8(path.as_bytes()).unwrap_or("");
+    match load_program(launcher, root, path, name, buffer, theirs) {
         Ok(service) => {
             // Fails only if the service has ended, which its clients notice.
-            let _ = send_handle(ours, b"", Handle(init::NETWORK));
+            let _ = send_handle(ours, b"", Handle(device));
             Ok((ours, Some(service)))
         }
         Err(problem) => {
-            print!("the network service could not be loaded: {problem:?}");
+            print!("the {name} service could not be loaded: {problem:?}");
             close(theirs)?;
             Ok((ours, None))
         }
@@ -120,7 +127,7 @@ fn start_network(launcher: Handle, root: Handle) -> Result<(Handle, Option<Handl
 
 /// Gives the console everything that a person at the keyboard may use, and waits
 /// for it to end.
-fn run_console(launcher: Handle, root: Handle, network: Handle) -> Result<(), Error> {
+fn run_console(launcher: Handle, root: Handle, services: [Handle; 2]) -> Result<(), Error> {
     // SAFETY: as in `talk_to_echo`.
     let buffer = unsafe { &mut *addr_of_mut!(PROGRAM) };
     // Its own handle, because `run` closes the other one.
@@ -128,7 +135,7 @@ fn run_console(launcher: Handle, root: Handle, network: Handle) -> Result<(), Er
         Ok(directory) => directory,
         Err(problem) => {
             print!("the console cannot have the volume: {problem:?}");
-            return close(network);
+            return services.into_iter().try_for_each(close);
         }
     };
     let (ours, theirs) = channel()?;
@@ -138,17 +145,19 @@ fn run_console(launcher: Handle, root: Handle, network: Handle) -> Result<(), Er
         Err(problem) => {
             print!("the console could not be loaded: {problem:?}");
             close(directory)?;
-            close(network)?;
+            services.into_iter().try_for_each(close)?;
             close(ours)?;
             return close(theirs);
         }
     };
+    let [network, display] = services;
     let handles = [
         launcher,
         Handle(init::KEYBOARD),
         Handle(init::SCREEN),
         directory,
         network,
+        display,
     ];
     for handle in handles {
         // Fails only if the console has ended, which is reported below.

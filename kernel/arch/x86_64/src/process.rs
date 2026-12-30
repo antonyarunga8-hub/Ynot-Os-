@@ -5,7 +5,7 @@ use crate::shared_memory::SharedMemory;
 use crate::sync::KernelLock;
 use crate::thread::{self, Completion, UserStart};
 use crate::user_space::UserSpace;
-use crate::{error, info, interrupts, keyboard, screen, virtio_block, virtio_net};
+use crate::{display, error, info, interrupts, keyboard, screen, virtio_block, virtio_net};
 use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -130,6 +130,12 @@ impl Endpoint {
     /// Waits for a message. A handle that comes with it is closed.
     pub fn receive(&self, limit: usize) -> Result<Box<[u8]>, Error> {
         self.receive_message(limit, true, true).map(|m| m.data)
+    }
+
+    /// As [`Self::receive`], but returns what came with it too.
+    pub fn receive_object(&self, limit: usize) -> Result<(Box<[u8]>, Option<Object>), Error> {
+        self.receive_message(limit, true, true)
+            .map(|m| (m.data, m.handle))
     }
 
     /// As [`Self::receive`], but fails instead of waiting. The caller is then
@@ -568,6 +574,7 @@ pub fn run_init() -> Result<ExitStatus, Error> {
         connect("disk", virtio_block::serve)?,
         connect("screen", screen::serve)?,
         connect("network", virtio_net::serve)?,
+        connect("display", display::serve)?,
     ]);
     let name = Name::new(b"init").ok_or(Error::NotFound)?;
     Ok(start(name, Source::Archive, || handles)?.fate.ended.wait())

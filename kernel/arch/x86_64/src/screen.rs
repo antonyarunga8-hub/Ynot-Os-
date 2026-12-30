@@ -25,6 +25,6 @@ pub fn serve(client: Endpoint) {
         }
     }
     if taken {
-        log::reclaim_screen();
+        log::return_screen();
     }
 }

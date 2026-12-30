@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -30,14 +31,18 @@ KERNEL_TARGET = "x86_64-unknown-none"
 LOADER_TARGET = "x86_64-unknown-uefi"
 # Needed before the system volume can be read, so in the boot image.
 BOOT_PROGRAMS = ["init", "files"]
-VOLUME_PROGRAMS = ["console", "echo", "network", "primes"]
+VOLUME_PROGRAMS = ["console", "display", "echo", "mandelbrot", "network", "primes"]
 TEST_PROGRAMS = ["isolation", "attack", "hardware", "storage", "reader", "stopping", "netcheck",
-                 "sharing"]
+                 "sharing", "drawing"]
 READY = "boot: boot sequence complete"
 EXIT_SUCCESS, EXIT_FAILURE = 33, 35  # see kernel/arch/x86_64/src/qemu.rs
 
 
 class ToolError(Exception):
+    pass
+
+
+class MonitorClosed(ToolError):
     pass
 
 
@@ -128,6 +133,12 @@ class Binaries:
         return build_archive({
             "init": self.programs["sharing"],
             "attack": self.programs["attack"],
+        })
+
+    def drawing_archive(self) -> bytes:
+        return build_archive({
+            "init": self.programs["drawing"],
+            "display": self.programs["display"],
         })
 
     def network_archive(self) -> bytes:
@@ -226,14 +237,15 @@ def quote(path: Path) -> str:
 
 def boot(image: bytes, cpu: str, memory: str, machine: str = "q35", until: str | None = None,
          timeout: float = 240, devices: tuple[str, ...] = (),
-         disk: bytes | None = None, steps: tuple[tuple[str | re.Pattern, str], ...] = (),
+         disk: bytes | None = None, steps: tuple[tuple[str | re.Pattern | Callable, str], ...] = (),
          capture: Path | None = None, with_peer: bool = False) -> tuple[int | None, str]:
     """Boots an image headless. Returns (exit status, serial output).
 
     `disk` is attached as a virtio disk. Each of the `steps` is a text to wait
     for, or a pattern, and what to do then: type a text (see `press_keys`), or
     one of the actions below. The text must appear on the screen or, if it starts with
-    "serial:", on the serial port after the last such text. What the screen
+    "serial:", on the serial port after the last such text. A function gets the
+    width, height and pixels of the screen instead, and says whether they fit. What the screen
     showed is added to the output.
 
     STOP ends the test, NMI makes the kernel report a fatal exception, and
@@ -273,6 +285,8 @@ def boot(image: bytes, cpu: str, memory: str, machine: str = "q35", until: str |
                         wanted = wanted.removeprefix("serial:")
                         found = read_serial(serial).find(wanted, position)
                         position = max(position, found + len(wanted) if found >= 0 else 0)
+                    elif callable(wanted):
+                        found = 0 if wanted(*read_pixels(monitor, work / "screen.ppm")) else -1
                     else:
                         text = read_screen(monitor, work / "screen.ppm")
                         found = text.find(wanted) if isinstance(wanted, str) else (
@@ -297,6 +311,9 @@ def boot(image: bytes, cpu: str, memory: str, machine: str = "q35", until: str |
                         continue
                 time.sleep(0.1)
             status = process.poll()
+        except MonitorClosed:
+            # The system can switch the machine off at any moment.
+            status = process.wait(30)
         finally:
             if monitor:
                 monitor.connection.close()
@@ -331,16 +348,52 @@ def press_keys(monitor: "Monitor", text: str) -> None:
         time.sleep(0.2)  # QEMU holds each key for a tenth of a second
 
 
+def read_pixels(monitor: "Monitor", picture: Path) -> tuple[int, int, bytes]:
+    """The width and height of the emulated display, and three bytes a pixel."""
+    monitor.execute("screendump", filename=str(picture))
+    kind, size, _, pixels = picture.read_bytes().split(b"\n", 3)
+    assert kind == b"P6", "not a picture"
+    width, height = map(int, size.split())
+    return width, height, pixels
+
+
+def shows(*parts: tuple[int, int, int, int, int]) -> Callable:
+    """Checks that rectangles have one color each, given as left, top, right,
+    bottom and color. The screen must have the usual size."""
+    def check(width: int, height: int, pixels: bytes) -> bool:
+        return (width, height) == (1280, 800) and all(
+            pixels[3 * (y * width + left):3 * (y * width + right)]
+            == color.to_bytes(3, "big") * (right - left)
+            for left, top, right, bottom, color in parts for y in range(top, bottom))
+    check.__qualname__ = f"shows{parts}"
+    return check
+
+
+def shows_mandelbrot(width: int, height: int, pixels: bytes) -> bool:
+    """Calculates some pixels again, with the steps that mandelbrot.rs uses."""
+    def color(x: int, y: int) -> bytes:
+        real, imaginary = (x - 440) * (2**24 // 200), (y - 200) * (2**24 // 200)
+        a = b = rounds = 0
+        while rounds < 96 and (a * a >> 24) + (b * b >> 24) <= 4 << 24:
+            a, b = (a * a >> 24) - (b * b >> 24) + real, (2 * a * b >> 24) + imaginary
+            rounds += 1
+        if rounds == 96:
+            return bytes(3)
+        return bytes(min(start + rounds * slope, 255) for start, slope in ((8, 5), (16, 9), (48, 14)))
+
+    left, top = (width - 640) // 2, (height - 400) // 2
+    at = lambda x, y: pixels[3 * ((top + y) * width + left + x):][:3]
+    # The last row first, because it is drawn last.
+    return all(at(x, y) == color(x, y) for y in (399, *range(0, 399, 7)) for x in range(0, 640, 9))
+
+
 def read_screen(monitor: "Monitor", picture: Path) -> str:
     """The text on the emulated display, read from its pixels.
 
     Knows the layout and the font of kernel/core/src/console.rs. Returns nothing
     before the kernel has drawn anything.
     """
-    monitor.execute("screendump", filename=str(picture))
-    kind, size, _, pixels = picture.read_bytes().split(b"\n", 3)
-    width, height = map(int, size.split())
-    assert kind == b"P6", "not a picture"
+    width, height, pixels = read_pixels(monitor, picture)
     scale = 2 if width >= 1000 else 1
     font = {}
     source = (ROOT / "kernel/core/src/font.rs").read_text(encoding="utf-8")
@@ -431,12 +484,33 @@ BOOTED = [
 
 HEALTHY = BOOTED + [
     "[user ] init: volume: about/, 1 entries",
-    "[user ] init: volume: programs/, 4 entries",
+    "[user ] init: volume: programs/, 6 entries",
+    "[user ] display: ready, 1280 x 800",
     "[user ] init: volume: welcome.txt, 83 bytes",
     "[user ] init: Welcome to Ynot OS.",
     "[user ] init: echo service answered 3 messages",
     "[user ] console: ready",
 ]
+RED, GREEN, BLUE, BACKGROUND = 0xFF0000, 0x00FF00, 0x0000FF, 0x0B101A
+# What user/programs/src/bin/drawing.rs draws, step by step. It waits for a key
+# each time, and says in the log when something looks the same as before.
+DRAWING_SESSION = (
+    (re.compile(r"look: text$"), "x"),
+    # Text can only be above it, and keeps away from the edge.
+    (shows((0, 400, 1280, 800, RED), (0, 0, 8, 400, BACKGROUND)), "x"),
+    ("serial:look: still red half", ""),
+    (shows((0, 400, 1280, 800, RED)), "x"),
+    (re.compile(r"written while covered\n.*look: text again$", re.S), "x"),
+    (re.compile(r"look: text, without pictures$"), "x"),
+    (shows((0, 0, 1280, 350, BACKGROUND), (0, 350, 540, 450, BACKGROUND),
+           (540, 350, 740, 370, RED), (540, 370, 590, 430, RED), (590, 370, 690, 430, GREEN),
+           (690, 370, 740, 430, RED), (540, 430, 740, 450, RED),
+           (740, 350, 1280, 450, BACKGROUND), (0, 450, 1280, 800, BACKGROUND)), "x"),
+    (shows((540, 350, 690, 370, BLUE), (690, 350, 740, 450, RED), (590, 370, 690, 430, GREEN),
+           (540, 370, 590, 430, BLUE), (540, 430, 690, 450, BLUE)), "x"),
+    (shows((540, 350, 740, 450, BLUE), (0, 0, 1280, 350, BACKGROUND)), "x"),
+    (re.compile(r"look: text after pictures$"), "x"),
+)
 ISOLATED = [
     "'attack' caused exception 14 (page fault)",
     "read at 0xffffffff80000000: protection violation",
@@ -489,7 +563,7 @@ CONSOLE_SESSION = (
     ("attack was stopped\n> _", "exit\n"),
 )
 FORBIDDEN = [UNFINISHED, "NOT STOPPED", "ISOLATION FAILED", "HARDWARE FAILED", "STORAGE FAILED", "STOPPING FAILED",
-             "SHARING FAILED", "NETWORK FAILED", "PEER FAILED", "network: not available", "[peer ] a ",
+             "SHARING FAILED", "DRAWING FAILED", "NETWORK FAILED", "PEER FAILED", "network: not available", "[peer ] a ",
              "keyboard: not available",
              "disk: not available", "disk: stopped", "interrupts are not available",
              "\n[info ] boot: forged"]
@@ -638,6 +712,23 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
          ["FATAL EXCEPTION 2", "system halted"],
          steps=(("serial:console: ready", "run primes\n"), ("1000 primes up to", NMI),
                 ("\n[error] cpu: FATAL EXCEPTION 2", STOP)))
+    for cpu in ("qemu64", "max"):
+        case(f"drawing, {cpu}", kernel, "exit=qemu", EXIT_SUCCESS,
+             ["[user ] init: drawing test passed", "[user ] display: ready, 1280 x 800",
+              "init finished", READY], cpu=cpu, archive=binaries.drawing_archive(),
+             steps=DRAWING_SESSION)
+    case("a program that draws at the console", kernel, "exit=qemu", EXIT_SUCCESS, HEALTHY,
+         steps=(("serial:console: ready", "draw mandelbrot\n"), (shows_mandelbrot, "\x03"),
+                ("\ndone\n^C\nmandelbrot was stopped\n> _", "run mandelbrot\n"),
+                ("so use 'draw mandelbrot'\nmandelbrot ended\n> _", "draw\n"),
+                ("use it like this: draw PROGRAM\n> _", "draw nothing\n"),
+                ("there is nothing with that name\n> _", "draw echo\n"),
+                ("running echo, Ctrl+C stops it\n", "\x03"),
+                ("echo was stopped\n> _", "exit\n")))
+    case("a crash report replaces a picture", kernel, "", None,
+         ["FATAL EXCEPTION 2", "system halted"],
+         steps=(("serial:console: ready", "draw mandelbrot\n"), (shows_mandelbrot, NMI),
+                ("\n[error] cpu: FATAL EXCEPTION 2", STOP)))
     case("console without a keyboard", kernel, "exit=qemu", EXIT_SUCCESS,
          ["keyboard: not available", "there is no screen or no keyboard",
           "the console ended: Exited(2)", "init finished", READY], machine="q35,i8042=off", steps=())
@@ -645,9 +736,18 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
          ["framebuffer 800x600", "init finished", READY],
          devices=("-vga", "none", "-device", "VGA,xres=800,yres=600"),
          steps=(("serial:console: ready", "show welcome.txt\n"),
-                ("Welcome to Ynot OS. A program outside the kernel", "exit\n")))
+                ("Welcome to Ynot OS. A program outside the kernel", "draw mandelbrot\n"),
+                (shows_mandelbrot, "\x03"), ("mandelbrot was stopped\n> _", "exit\n")))
+    case("console without a display service", kernel, "exit=qemu", EXIT_SUCCESS,
+         ["the display service could not be loaded", "init finished", READY],
+         disk=system_volume(binaries, display=b"not a program"),
+         steps=(("serial:console: ready", "draw mandelbrot\n"),
+                ("there is no display\n> _", "run primes\n"),
+                (re.compile(r"\d+ primes up to \d+"), "\x03"),
+                ("primes was stopped\n> _", "exit\n")))
     case("console without a screen", kernel, "exit=qemu", EXIT_SUCCESS,
-         ["no framebuffer", "there is no screen or no keyboard", "init finished", READY],
+         ["no framebuffer", "[user ] display: there is no screen",
+          "there is no screen or no keyboard", "init finished", READY],
          devices=("-vga", "none"), steps=())
     for cpu in ("max", "qemu64,-x2apic"):
         case(f"network service with a hostile peer, {cpu}", kernel, "exit=qemu", EXIT_SUCCESS,
@@ -770,15 +870,24 @@ class Monitor:
         self.execute("qmp_capabilities")
 
     def execute(self, name: str, **arguments) -> None:
-        self.stream.write(json.dumps({"execute": name, "arguments": arguments}) + "\n")
-        self.stream.flush()
-        while line := self.stream.readline():
+        try:
+            self.stream.write(json.dumps({"execute": name, "arguments": arguments}) + "\n")
+            self.stream.flush()
+        except ConnectionError:
+            raise MonitorClosed("QEMU closed the monitor connection") from None
+        while line := self.read_line():
             reply = json.loads(line)
             if "error" in reply:
                 raise ToolError(f"QEMU {name}: {reply['error']['desc']}")
             if "return" in reply:
                 return
-        raise ToolError("QEMU closed the monitor connection")
+        raise MonitorClosed("QEMU closed the monitor connection")
+
+    def read_line(self) -> str:
+        try:
+            return self.stream.readline()
+        except ConnectionError:
+            return ""
 
 
 def snapshot(folder: Path) -> None:
@@ -794,7 +903,8 @@ def snapshot(folder: Path) -> None:
              ("83 bytes\n> _", "show welcome.txt\n"), ("Welcome to Ynot OS.", "network\n"),
              ("hardware ", "ping 10.0.2.2\n"),
              (re.compile(r"(10\.0\.2\.2 replied [^\n]*\n){3}> _"), "run primes\n"),
-             ("1000 primes", "\x03"), ("primes was stopped\n> _", STOP))
+             (re.compile(r"\d+ primes up to \d+"), "\x03"),
+             ("primes was stopped\n> _", "draw mandelbrot\n"), (shows_mandelbrot, STOP))
     _, log = boot(image.read_bytes(), "max", "256M", disk=system_volume(binaries), steps=steps,
                   capture=picture, devices=NETWORK_CARD)
     if not picture.exists():
@@ -833,7 +943,7 @@ def reproducible() -> Binaries:
             image += system_volume(binaries) + binaries.test_archive()
             image += binaries.hardware_archive() + binaries.storage_archive()
             image += binaries.stopping_archive() + binaries.network_archive()
-            image += binaries.sharing_archive()
+            image += binaries.sharing_archive() + binaries.drawing_archive()
             digests.append(hashlib.sha256(image).hexdigest())
     if digests[0] != digests[1]:
         raise ToolError(f"builds differ: {digests[0]} and {digests[1]}")

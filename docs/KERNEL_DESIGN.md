@@ -125,10 +125,18 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - Up to eight packets wait while the hardware address of their target is looked up.
 - **Failure:** without a card it ends, and the console says that there is no network. Without a DHCP server it keeps asking, less and less often.
 
+### Display service (`user/programs/src/bin/display.rs`)
+
+- An isolated program on the system volume ([ADR 0018](DECISIONS/0018-display.md)). It puts the pictures of other programs together into one of the whole screen. `init` gives it the display device, and gives the channel to it to the console.
+- A channel that it gives out stands for the right to show one picture. Up to 16 can be open. Pictures are in the middle of the screen, the newest on top.
+- **Invariant:** it never waits for a client. One that does not read its answers is dropped, and its picture with it.
+- **Invariant:** it checks every size and position before it uses them, and never interprets pixels, because a client can change them at any time.
+- **Failure:** without a screen, or with one that does not fit into 16 MiB, it ends, and the console says that there is no display.
+
 ### Console (`user/console`, `user/programs/src/bin/console.rs`)
 
-- An ordinary program on the system volume ([ADR 0014](DECISIONS/0014-text-console.md)). `init` starts it and gives it the launcher, the keyboard, the screen, the root directory and the network.
-- **Invariant:** a program that it runs gets one channel and nothing else, so it cannot read files, use the network, see keys meant for others or draw on the screen itself.
+- An ordinary program on the system volume ([ADR 0014](DECISIONS/0014-text-console.md)). `init` starts it and gives it the launcher, the keyboard, the screen, the root directory, the network and the display.
+- **Invariant:** a program that it runs gets one channel, and with `draw` the right to show a picture. It cannot read files, use the network or see keys meant for others.
 - **Invariant:** text from a program or a file loses its control characters before it is shown.
 - After every line of output it looks at the keyboard, so Ctrl+C works however much a program writes.
 
@@ -149,6 +157,7 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - **Failure:** a device that is missing or misbehaves at boot is logged, and the system runs without it. A disk that does not finish a request within five seconds is reset, so that it cannot write to memory later, and its channel closes.
 - Keys arrive with their position and their character on a US keyboard. If nobody reads them, the kernel keeps 64 bytes and drops the rest.
 - The text screen (`screen.rs`) draws printable ASCII, and can erase the last character and clear. The kernel log leaves the screen while a program uses it. A crash report takes the screen back, unless the crash happened while drawing.
+- The display driver (`display.rs`) copies parts of one picture from shared memory to the screen, one row at a time, so that others can run in between. Programs never get the screen's own memory. While a picture is shown, the text screen remembers its text without drawing it.
 - The disk is read-only, handles one request at a time, and returns at most 1 KiB for each.
 - The network driver moves frames and never looks inside them. It drops those longer than 1 KiB, and those that its program does not take in time.
 
@@ -178,6 +187,7 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - Only the first 256 bytes of PCI configuration space are reachable. That is enough for the drivers planned so far.
 - A driver serves one program at a time. Only the first virtio disk and the first network card are used, and the disk that the system starts from has no driver.
 - Networks: no TCP, names, IPv6 or fragments, and no packets over 1010 bytes. Programs run from the console cannot use the network. An address is not checked for being in use by another machine.
+- Every pixel is copied twice, by the processor. Nothing waits for the screen's refresh, so moving pictures can tear. Pictures cannot be moved, and get no keys or clicks of their own.
 - The console runs one program at a time, and cannot give it files or arguments. It has no history, and output that has scrolled away is gone.
 - Only US keyboard layout. No mouse, and no USB apart from keyboards that firmware presents as PS/2.
 - Only one processor is used, however many ACPI reports.

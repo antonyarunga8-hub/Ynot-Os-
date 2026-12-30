@@ -1,6 +1,6 @@
 //! The console: shows files, and runs and stops programs, as a person types.
 //!
-//! `init` sends it five handles, in the order that [`Console::start`] expects.
+//! `init` sends it six handles, in the order that [`Console::start`] expects.
 //! A program that it runs gets one channel: every typed line is a message to the
 //! program, and every message from the program is a line of output.
 #![no_std]
@@ -10,15 +10,17 @@ use core::net::Ipv4Addr;
 use core::ptr::addr_of_mut;
 use ynot_console::{Action, Command, LineEditor, MAX_LINE, make_safe};
 use ynot_user::abi::devices::screen;
+use ynot_user::abi::display::DisplayError;
 use ynot_user::abi::files::{FileError, Kind, MAX_FILE_NAME};
 use ynot_user::abi::network::NetworkError;
 use ynot_user::abi::{Error, ExitStatus, MAX_MESSAGE};
 use ynot_user::devices::read_key;
+use ynot_user::display::connect;
 use ynot_user::files::{LoadError, entry, load_program, open, read};
 use ynot_user::network;
 use ynot_user::{
-    Handle, Line, channel, close, poll, poll_for, print, receive, receive_handle, send, stop,
-    try_send, wait,
+    Handle, Line, channel, close, poll, poll_for, print, receive, receive_handle, send,
+    send_handle, stop, try_send, wait,
 };
 
 ynot_user::program!(main);
@@ -30,6 +32,7 @@ const CURSOR: &[u8] = b"_";
 const HELP: &[u8] = b"list [DIRECTORY]   show what is in a directory
 show FILE          show a file
 run PROGRAM        run a program from programs/
+draw PROGRAM       run a program that may show a picture
 network            show the address of this machine
 ping ADDRESS       ask another machine whether it is there
 clear              clear the screen
@@ -49,6 +52,7 @@ struct Console {
     screen: Handle,
     root: Handle,
     network: Handle,
+    display: Handle,
     editor: LineEditor,
     program: &'static mut [u8],
 }
@@ -101,7 +105,7 @@ impl Console {
     fn start(first: Handle) -> Option<Self> {
         let next = || receive_handle(first, &mut [0; 8]).ok()?.1;
         let (launcher, keyboard, screen) = (next()?, next()?, next()?);
-        let (root, network) = (next()?, next()?);
+        let (root, network, display) = (next()?, next()?, next()?);
         close(first).ok()?;
         Some(Self {
             launcher,
@@ -109,6 +113,7 @@ impl Console {
             screen,
             root,
             network,
+            display,
             editor: LineEditor::new(),
             // SAFETY: this program has one thread and runs this once, so there
             // is no other reference.
@@ -133,7 +138,12 @@ impl Console {
                 Command::Help => self.write(HELP)?,
                 Command::List(path) => self.list(path)?,
                 Command::Show(path) => self.show(path)?,
-                Command::Run(name) => self.run_program(name)?,
+                Command::Run(name) => self.run_program(name, None)?,
+                Command::Draw(name) => match connect(self.display) {
+                    Ok(display) => self.run_program(name, Some(display))?,
+                    Err(DisplayError::TooMany) => self.write(b"too many pictures\n")?,
+                    Err(_) => self.write(b"there is no display\n")?,
+                },
                 Command::Network => self.show_network()?,
                 Command::Ping(address) => self.ping(address)?,
                 Command::Clear => self.write(&[screen::CLEAR])?,
@@ -307,15 +317,23 @@ impl Console {
         Ok(())
     }
 
-    fn run_program(&mut self, name: &str) -> Result<(), Gone> {
+    /// `display` is the right to show a picture, if the program may.
+    fn run_program(&mut self, name: &str, display: Option<Handle>) -> Result<(), Gone> {
         let path = Line::new(format_args!("programs/{name}"));
         let path = core::str::from_utf8(path.as_bytes()).unwrap_or("");
         let Ok((ours, theirs)) = channel() else {
+            let _ = display.map(close);
             return say!(self, "there is no room for another program\n");
         };
         let loaded = load_program(self.launcher, self.root, path, name, self.program, theirs);
         match loaded {
             Ok(process) => {
+                if let Some(display) = display
+                    && send_handle(ours, b"", display).is_err()
+                {
+                    // It has ended already.
+                    let _ = close(display);
+                }
                 say!(self, "running {name}, Ctrl+C stops it\n")?;
                 self.attend(ours, process)?;
                 let status = wait(process);
@@ -332,6 +350,7 @@ impl Console {
             }
             Err(problem) => {
                 let _ = close(theirs);
+                let _ = display.map(close);
                 match problem {
                     LoadError::TooLarge => self.write(b"that program is too large\n")?,
                     LoadError::File(FileError::WrongKind)

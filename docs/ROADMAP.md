@@ -9,7 +9,7 @@ A milestone is complete only when it meets the [definition of done](../CONTRIBUT
 | M2 Kernel foundations | Memory and exception tests pass reliably | Merged, working in QEMU. **Open:** tag |
 | M3 Processes | Isolated tasks run and communicate | Merged, working in QEMU: threads, isolated programs, system calls and channels. **Open:** tag |
 | M4 System services | Services run on virtual hardware | Merged, working in QEMU: keyboard, read-only disk and network drivers, isolated file and network services, programs loaded from disk, and a text console. **Open:** tag. See the [review](REVIEWS/M04.md) |
-| M5 Graphics and desktop | Interactive desktop | Started: programs can share memory |
+| M5 Graphics and desktop | Interactive desktop | Started: programs can share memory and show pictures |
 | M6 Application ecosystem | Independently built applications install and run | Not started |
 | M7 Universal architecture | ARM64 build and adaptive interface | Not started |
 | M8 Security and ecosystem | Security review and end-to-end tests | Not started |
@@ -17,10 +17,9 @@ A milestone is complete only when it meets the [definition of done](../CONTRIBUT
 
 ## Next: the rest of M5
 
-1. **A display service**: gets the screen's pixels, and shows pictures that programs draw in shared memory.
-2. **A mouse driver**, so that there is something to point with.
-3. **Windows**: several programs on the screen at once, with keys and clicks going to the right one.
-4. **A desktop**: starting programs, and the console in a window.
+1. **A mouse driver**, so that there is something to point with.
+2. **Windows**: several programs on the screen at once, with keys and clicks going to the right one.
+3. **A desktop**: starting programs, and the console in a window.
 
 Writable storage needs its own [decision](DECISIONS/0011-read-only-volumes.md#consequences), and is recommended before M6.
 
