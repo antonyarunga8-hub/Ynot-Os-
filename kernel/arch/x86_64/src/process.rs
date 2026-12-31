@@ -5,7 +5,7 @@ use crate::shared_memory::SharedMemory;
 use crate::sync::KernelLock;
 use crate::thread::{self, Completion, UserStart};
 use crate::user_space::UserSpace;
-use crate::{display, error, info, interrupts, keyboard, screen, virtio_block, virtio_net};
+use crate::{display, error, info, interrupts, keyboard, mouse, screen, virtio_block, virtio_net};
 use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -575,6 +575,7 @@ pub fn run_init() -> Result<ExitStatus, Error> {
         connect("screen", screen::serve)?,
         connect("network", virtio_net::serve)?,
         connect("display", display::serve)?,
+        connect("mouse", mouse::serve)?,
     ]);
     let name = Name::new(b"init").ok_or(Error::NotFound)?;
     Ok(start(name, Source::Archive, || handles)?.fate.ended.wait())

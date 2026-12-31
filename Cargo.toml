@@ -9,6 +9,7 @@ members = [
     "kernel/arch/x86_64",
     "kernel/arch/x86_64/paging",
     "user/console",
+    "user/display",
     "user/fs",
     "user/net",
     "user/programs",
@@ -16,7 +17,7 @@ members = [
 ]
 # The portable crates build and test on the host. The loader, the kernel and
 # programs need their own targets, so use `python tools/ynot.py build` for those.
-default-members = ["abi", "boot/protocol", "boot/elf", "kernel/core", "kernel/arch/x86_64/paging", "user/console", "user/fs", "user/net"]
+default-members = ["abi", "boot/protocol", "boot/elf", "kernel/core", "kernel/arch/x86_64/paging", "user/console", "user/display", "user/fs", "user/net"]
 
 [workspace.package]
 version = "0.1.0"
@@ -31,6 +32,7 @@ ynot-elf = { path = "boot/elf" }
 ynot-x86-paging = { path = "kernel/arch/x86_64/paging" }
 ynot-kernel-core = { path = "kernel/core" }
 ynot-console = { path = "user/console" }
+ynot-display = { path = "user/display" }
 ynot-fs = { path = "user/fs" }
 ynot-net = { path = "user/net" }
 ynot-user = { path = "user/runtime" }

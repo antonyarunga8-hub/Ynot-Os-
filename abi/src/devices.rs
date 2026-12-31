@@ -12,6 +12,7 @@ pub mod init {
     pub const NETWORK: u32 = 4;
     /// For pictures. The module `display` describes the messages.
     pub const DISPLAY: u32 = 5;
+    pub const MOUSE: u32 = 6;
 }
 
 /// What the text screen does with the bytes of a message. It draws printable
@@ -51,6 +52,44 @@ impl KeyEvent {
             extended: flags & 2 != 0,
             pressed: flags & 1 != 0,
             character,
+        })
+    }
+}
+
+/// Bits for the buttons of a mouse.
+pub mod buttons {
+    pub const LEFT: u8 = 1 << 0;
+    pub const RIGHT: u8 = 1 << 1;
+    pub const MIDDLE: u8 = 1 << 2;
+    pub const ALL: u8 = LEFT | RIGHT | MIDDLE;
+}
+
+/// What a mouse did. It sends one message for each, but can put movements
+/// together if they are not read in time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MouseEvent {
+    /// Movement to the right.
+    pub x: i16,
+    /// Movement down.
+    pub y: i16,
+    /// The buttons that are pressed after the movement.
+    pub buttons: u8,
+}
+
+impl MouseEvent {
+    pub fn encode(self) -> [u8; 5] {
+        let ([a, b], [c, d]) = (self.x.to_le_bytes(), self.y.to_le_bytes());
+        [a, b, c, d, self.buttons]
+    }
+
+    pub fn decode(message: &[u8]) -> Option<Self> {
+        let [a, b, c, d, buttons @ 0..=buttons::ALL] = *message else {
+            return None;
+        };
+        Some(Self {
+            x: i16::from_le_bytes([a, b]),
+            y: i16::from_le_bytes([c, d]),
+            buttons,
         })
     }
 }
@@ -120,6 +159,19 @@ mod tests {
         }
         assert_eq!(KeyEvent::decode(&[1, 4, 0]), None);
         assert_eq!(KeyEvent::decode(&[1, 0]), None);
+    }
+
+    #[test]
+    fn mouse_events_round_trip() {
+        let event = MouseEvent {
+            x: -300,
+            y: i16::MAX,
+            buttons: buttons::LEFT | buttons::MIDDLE,
+        };
+        let message = event.encode();
+        assert_eq!(MouseEvent::decode(&message), Some(event));
+        assert_eq!(MouseEvent::decode(&message[..4]), None);
+        assert_eq!(MouseEvent::decode(&[0, 0, 0, 0, 8]), None);
     }
 
     #[test]

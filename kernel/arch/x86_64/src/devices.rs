@@ -1,7 +1,7 @@
 //! Discovers what the machine contains: ACPI tables and PCI devices.
 
 use crate::sync::KernelLock;
-use crate::{cpu, interrupts, ioapic, keyboard, log, virtio_block, virtio_net};
+use crate::{cpu, interrupts, ioapic, log, ps2, virtio_block, virtio_net};
 use crate::{error, info};
 use alloc::string::String;
 use ynot_boot_protocol::{BootInfo, MemoryKind, MemoryRegion};
@@ -131,9 +131,14 @@ pub fn discover(info: &BootInfo, regions: &[MemoryRegion]) {
         );
     }
 
-    match keyboard::init() {
+    let [keyboard, mouse] = ps2::init();
+    match keyboard {
         Ok(()) => info!("keyboard", "ready"),
         Err(problem) => error!("keyboard", "not available: {problem}"),
+    }
+    match mouse {
+        Ok(()) => info!("mouse", "ready"),
+        Err(problem) => error!("mouse", "not available: {problem}"),
     }
     for (vector, driver) in (interrupts::FIRST_PCI..).zip(DRIVERS) {
         driver.find(&functions, vector);
