@@ -7,6 +7,7 @@ extern crate alloc;
 mod claim;
 mod cpu;
 mod devices;
+mod display;
 mod exceptions;
 #[cfg(feature = "fault-injection")]
 mod faults;

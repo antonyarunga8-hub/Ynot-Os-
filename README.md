@@ -2,9 +2,11 @@
 
 An independent operating system with its own boot loader and its own kernel. It is not a Linux distribution, an Android fork or a desktop theme.
 
-**Status: early prototype.** The kernel boots in the QEMU emulator, handles exceptions and timer interrupts, manages its own memory, and runs isolated programs that exchange messages and share memory. It has simple drivers for a keyboard, a read-only virtual disk, a virtual network card, a serial port, a timer and a basic screen. A service outside the kernel reads files and programs from a read-only volume. Another gets a network address, answers pings and carries UDP datagrams. A text console lists files, and runs and stops programs. It has no writable storage, TCP or graphical interface yet, and it has never been run on physical hardware.
+**Status: early prototype.** The kernel boots in the QEMU emulator, handles exceptions and timer interrupts, manages its own memory, and runs isolated programs that exchange messages and share memory. It has simple drivers for a keyboard, a read-only virtual disk, a virtual network card, a serial port, a timer and a basic screen. A service outside the kernel reads files and programs from a read-only volume. Another gets a network address, answers pings and carries UDP datagrams. A text console lists files, and runs and stops programs. A display service shows pictures that programs draw. It has no writable storage, TCP, mouse, windows or desktop yet, and it has never been run on physical hardware.
 
 ![A session at the Ynot OS console, captured from QEMU](docs/SNAPSHOTS/M04_NETWORK/screen.png)
+
+![The Mandelbrot set, drawn by a program on Ynot OS, captured from QEMU](docs/SNAPSHOTS/M05_DISPLAY/screen.png)
 
 ## Try it
 

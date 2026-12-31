@@ -6,7 +6,7 @@ use crate::sync::KernelLock;
 use core::fmt::{self, Write};
 use ynot_abi::devices::screen;
 use ynot_boot_protocol::BootInfo;
-use ynot_kernel_core::console::Console;
+use ynot_kernel_core::console::{Console, Surface};
 
 struct Log {
     serial: Serial,
@@ -37,6 +37,33 @@ pub fn has_screen() -> bool {
     LOG.lock().screen.is_some()
 }
 
+pub fn screen_size() -> Option<(u32, u32)> {
+    let mut log = LOG.lock();
+    let surface = log.screen.as_mut()?.surface();
+    Some((surface.width() as u32, surface.height() as u32))
+}
+
+/// Text stays off the screen, until uncovered, to make room for a picture.
+pub fn cover_text() {
+    if let Some(screen) = &mut LOG.lock().screen {
+        screen.cover();
+    }
+}
+
+/// Draws the text again, unless it is on the screen already.
+pub fn uncover_text() {
+    if let Some(screen) = &mut LOG.lock().screen {
+        screen.uncover();
+    }
+}
+
+/// Draws part of a row of a picture, four bytes for each pixel.
+pub fn draw_pixels(x: usize, y: usize, pixels: &[u8]) {
+    if let Some(screen) = &mut LOG.lock().screen {
+        screen.surface().draw_row(x, y, pixels.as_chunks().0);
+    }
+}
+
 /// Clears the screen for a program and keeps log lines away from it.
 pub fn lend_screen() {
     let mut log = LOG.lock();
@@ -46,16 +73,30 @@ pub fn lend_screen() {
     }
 }
 
-/// Shows log lines on the screen again. Never blocks, because fault reports
-/// need the screen too.
-pub fn reclaim_screen() {
-    if let Some(mut log) = LOG.try_lock()
-        && log.lent
-    {
-        log.lent = false;
-        if let Some(screen) = &mut log.screen {
+impl Log {
+    /// Shows log lines on the text screen again.
+    fn end_loan(&mut self) {
+        if core::mem::take(&mut self.lent)
+            && let Some(screen) = &mut self.screen
+        {
             screen.finish_line();
         }
+    }
+}
+
+/// The program that wrote text has gone. A picture stays.
+pub fn return_screen() {
+    LOG.lock().end_loan();
+}
+
+/// Takes the screen from every program, to report a crash. Never blocks, because
+/// the crash can have interrupted whoever holds the lock.
+pub fn reclaim_screen() {
+    if let Some(mut log) = LOG.try_lock() {
+        if let Some(screen) = &mut log.screen {
+            screen.uncover();
+        }
+        log.end_loan();
     }
 }
 

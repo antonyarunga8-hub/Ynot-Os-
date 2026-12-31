@@ -3,6 +3,7 @@
 #![no_std]
 
 pub mod devices;
+pub mod display;
 pub mod files;
 pub mod memory;
 pub mod network;

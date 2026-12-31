@@ -1,0 +1,267 @@
+//! What the display driver, the display service and its clients say.
+//!
+//! A picture is shared memory that holds one 32-bit pixel, `0x00RRGGBB`, after
+//! the other, row by row, without gaps.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+fn number(bytes: &[u8; 4]) -> u32 {
+    u32::from_le_bytes(*bytes)
+}
+
+impl Rect {
+    pub const fn of_size(width: u32, height: u32) -> Self {
+        Self {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        }
+    }
+
+    pub const fn is_empty(&self) -> bool {
+        self.width == 0 || self.height == 0
+    }
+
+    /// Whether it lies in an area of this size. Nothing overflows, whatever the
+    /// numbers are.
+    pub fn is_inside(&self, width: u32, height: u32) -> bool {
+        let fits = |start: u32, size: u32, limit: u32| {
+            start.checked_add(size).is_some_and(|end| end <= limit)
+        };
+        fits(self.x, self.width, width) && fits(self.y, self.height, height)
+    }
+
+    /// The part that both have. They must be inside some area.
+    pub fn intersection(&self, other: &Self) -> Option<Self> {
+        let (x, y) = (self.x.max(other.x), self.y.max(other.y));
+        let right = (self.x + self.width).min(other.x + other.width);
+        let bottom = (self.y + self.height).min(other.y + other.height);
+        (x < right && y < bottom).then(|| Self {
+            x,
+            y,
+            width: right - x,
+            height: bottom - y,
+        })
+    }
+
+    /// This size in the middle of an area, which must be at least as large.
+    pub fn centred_in(&self, width: u32, height: u32) -> Self {
+        Self {
+            x: (width - self.width) / 2,
+            y: (height - self.height) / 2,
+            ..*self
+        }
+    }
+
+    fn encode(&self) -> [u8; 16] {
+        let mut bytes = [0; 16];
+        let numbers = [self.x, self.y, self.width, self.height];
+        for (chunk, number) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(numbers) {
+            *chunk = number.to_le_bytes();
+        }
+        bytes
+    }
+
+    fn decode(bytes: &[u8]) -> Option<Self> {
+        let (numbers, []) = bytes.as_chunks::<4>() else {
+            return None;
+        };
+        let [x, y, width, height] = numbers else {
+            return None;
+        };
+        Some(Self {
+            x: number(x),
+            y: number(y),
+            width: number(width),
+            height: number(height),
+        })
+    }
+}
+
+/// The longest request.
+pub const MAX_REQUEST: usize = 17;
+
+/// Asks for a new channel to the display service, with the right to show one
+/// picture. Only for the channel that the service starts with. The answer
+/// carries the new channel.
+pub const CONNECT: [u8; 1] = [9];
+
+/// Sent by the display service to the driver, and by clients to the service.
+/// Each gets one answer, which starts with zero or a [`DisplayError`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DisplayRequest {
+    /// Answered with the width and height of the screen.
+    Size,
+    /// Comes with a handle to shared memory that holds a picture of this size,
+    /// which replaces the previous one. A client's appears at once. The driver's
+    /// must be as large as the screen, and appears with [`Self::Show`].
+    Picture { width: u32, height: u32 },
+    /// This part of the picture has changed. Answered once it is on the screen.
+    Show(Rect),
+    /// Takes the picture off the screen. The driver keeps it for the next
+    /// [`Self::Show`], and the service forgets it.
+    Hide,
+}
+
+impl DisplayRequest {
+    pub fn encode(self, buffer: &mut [u8; MAX_REQUEST]) -> &[u8] {
+        let (kind, rect, length) = match self {
+            Self::Size => (0, Rect::of_size(0, 0), 1),
+            Self::Picture { width, height } => (1, Rect::of_size(width, height), 17),
+            Self::Show(rect) => (2, rect, 17),
+            Self::Hide => (3, Rect::of_size(0, 0), 1),
+        };
+        buffer[0] = kind;
+        buffer[1..].copy_from_slice(&rect.encode());
+        &buffer[..length]
+    }
+
+    pub fn decode(message: &[u8]) -> Option<Self> {
+        let (kind, rest) = message.split_first()?;
+        match (kind, rest) {
+            (0, []) => Some(Self::Size),
+            (1, rest) => match Rect::decode(rest)? {
+                Rect {
+                    x: 0,
+                    y: 0,
+                    width,
+                    height,
+                } => Some(Self::Picture { width, height }),
+                _ => None,
+            },
+            (2, rest) => Rect::decode(rest).map(Self::Show),
+            (3, []) => Some(Self::Hide),
+            _ => None,
+        }
+    }
+}
+
+pub const SIZE_ANSWER: usize = 9;
+
+/// The successful answer to [`DisplayRequest::Size`].
+pub fn encode_size(width: u32, height: u32) -> [u8; SIZE_ANSWER] {
+    let mut answer = [0; SIZE_ANSWER];
+    answer[1..5].copy_from_slice(&width.to_le_bytes());
+    answer[5..].copy_from_slice(&height.to_le_bytes());
+    answer
+}
+
+/// The same, without the zero that it starts with.
+pub fn decode_size(answer: &[u8]) -> Option<(u32, u32)> {
+    match answer.as_chunks::<4>() {
+        ([width, height], []) => Some((number(width), number(height))),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum DisplayError {
+    /// Not a request, or one that does not suit the picture or the screen.
+    BadRequest = 1,
+    /// Too many clients.
+    TooMany = 2,
+    /// Never sent: there is no display, or it broke the rules.
+    NoAnswer = 3,
+}
+
+impl DisplayError {
+    pub fn from_code(code: u8) -> Self {
+        match code {
+            1 => Self::BadRequest,
+            2 => Self::TooMany,
+            _ => Self::NoAnswer,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(x: u32, y: u32, width: u32, height: u32) -> Rect {
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn requests_round_trip_and_bad_ones_are_refused() {
+        let requests = [
+            DisplayRequest::Size,
+            DisplayRequest::Picture {
+                width: 640,
+                height: u32::MAX,
+            },
+            DisplayRequest::Show(rect(1, 2, 3, u32::MAX)),
+            DisplayRequest::Hide,
+        ];
+        for request in requests {
+            let mut buffer = [0; MAX_REQUEST];
+            let message = request.encode(&mut buffer);
+            assert_eq!(DisplayRequest::decode(message), Some(request));
+            for length in 0..message.len() {
+                assert_eq!(DisplayRequest::decode(&message[..length]), None);
+            }
+            let longer = [message, &[0]].concat();
+            assert_eq!(DisplayRequest::decode(&longer), None);
+        }
+        let mut moved = [1; MAX_REQUEST];
+        assert_eq!(DisplayRequest::decode(&moved), None);
+        moved[0] = 4;
+        assert_eq!(DisplayRequest::decode(&moved), None);
+        assert_eq!(DisplayRequest::decode(&CONNECT), None);
+        assert_eq!(decode_size(&encode_size(1280, 800)[1..]), Some((1280, 800)));
+        assert_eq!(decode_size(&[0; 7]), None);
+    }
+
+    #[test]
+    fn nothing_outside_counts_as_inside() {
+        assert!(rect(0, 0, 10, 5).is_inside(10, 5));
+        assert!(rect(9, 4, 1, 1).is_inside(10, 5));
+        for bad in [
+            rect(0, 0, 11, 5),
+            rect(1, 0, 10, 5),
+            rect(0, 5, 1, 1),
+            rect(u32::MAX, 0, 1, 1),
+            rect(1, 0, u32::MAX, 1),
+            rect(0, u32::MAX, 1, u32::MAX),
+        ] {
+            assert!(!bad.is_inside(10, 5), "{bad:?}");
+        }
+        assert!(!rect(u32::MAX, 0, 1, 1).is_inside(u32::MAX, 5));
+    }
+
+    #[test]
+    fn intersections_match_counting_pixels() {
+        let has = |r: &Rect, x, y| {
+            (r.x..r.x + r.width).contains(&x) && (r.y..r.y + r.height).contains(&y)
+        };
+        let some = || (0..5).flat_map(|x| (0..4).map(move |w| rect(x, 4 - x, w, 3)));
+        for a in some() {
+            for b in some() {
+                let both = a.intersection(&b);
+                for (x, y) in (0..9).flat_map(|x| (0..9).map(move |y| (x, y))) {
+                    let expected = has(&a, x, y) && has(&b, x, y);
+                    assert_eq!(both.is_some_and(|r| has(&r, x, y)), expected);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn centred_pictures_stay_inside() {
+        let picture = Rect::of_size(3, 10).centred_in(10, 10);
+        assert_eq!(picture, rect(3, 0, 3, 10));
+    }
+}

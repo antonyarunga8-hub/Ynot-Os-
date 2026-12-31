@@ -6,8 +6,8 @@ Only the lower layers exist today. The right-hand column is the honest state of 
 |---|---|---|
 | Experience | Desktop, tablet and mobile shells, accessibility | Not started (M5, M7) |
 | Application platform | Runtime, SDK, packages, permissions | Not started (M6) |
-| System services | Files, network, audio, display, input, power, identity | Read-only files, basic networking and a text console (M4). The rest is not started |
-| Kernel | Memory, scheduling, processes, IPC, drivers | Boot, exceptions, memory management, timer, threads, processes, channels, shared memory, device discovery, keyboard, disk, network and text screen drivers |
+| System services | Files, network, audio, display, input, power, identity | Read-only files, basic networking and a text console (M4), and a basic display (M5). The rest is not started |
+| Kernel | Memory, scheduling, processes, IPC, drivers | Boot, exceptions, memory management, timer, threads, processes, channels, shared memory, device discovery, keyboard, disk, network and screen drivers |
 | Architecture layer | CPU-specific entry, paging, interrupts | x86-64 only |
 | Boot loader | Load, map and enter the kernel | Working on UEFI |
 
@@ -45,4 +45,4 @@ A modular monolithic kernel, as set out in [ADR 0001](DECISIONS/0001-modular-mon
 9. It calibrates the timer, enables interrupts and checks that ticks arrive.
 10. It starts the scheduler and tests it.
 11. It reads the ACPI tables and lists the PCI devices, then starts the keyboard, disk and network drivers.
-12. It starts `init`, the first program, and waits for it to end. `init` starts the file service, shows what is on the system volume, checks that it can load a program, and starts the network service and the console. When the console ends, `init` ends too, and the system idles.
+12. It starts `init`, the first program, and waits for it to end. `init` starts the file service, shows what is on the system volume, checks that it can load a program, and starts the network service, the display service and the console. When the console ends, `init` ends too, and the system idles.

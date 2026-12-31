@@ -30,6 +30,34 @@ impl LinearFramebuffer {
     }
 }
 
+impl LinearFramebuffer {
+    /// What to write for a pixel given as blue, green, red and nothing, which is
+    /// how `0x00RRGGBB` looks in memory.
+    fn native(&self, [b, g, r, _]: [u8; 4]) -> u32 {
+        u32::from_le_bytes(if self.format == PixelFormat::RGBX {
+            [r, g, b, 0]
+        } else {
+            [b, g, r, 0]
+        })
+    }
+
+    /// Draws pixels to the right of a place. Clips at the edge.
+    pub fn draw_row(&mut self, x: usize, y: usize, pixels: &[[u8; 4]]) {
+        if y >= self.height {
+            return;
+        }
+        for (column, pixel) in (x..self.width).zip(pixels) {
+            let pixel = self.native(*pixel);
+            // SAFETY: as in `fill`.
+            unsafe {
+                self.base
+                    .add(y * self.stride + column)
+                    .write_volatile(pixel)
+            }
+        }
+    }
+}
+
 impl Surface for LinearFramebuffer {
     fn width(&self) -> usize {
         self.width
@@ -40,12 +68,7 @@ impl Surface for LinearFramebuffer {
     }
 
     fn fill(&mut self, x: usize, y: usize, width: usize, height: usize, color: Color) {
-        let bytes = if self.format == PixelFormat::RGBX {
-            [color.r, color.g, color.b, 0]
-        } else {
-            [color.b, color.g, color.r, 0]
-        };
-        let pixel = u32::from_le_bytes(bytes);
+        let pixel = self.native([color.b, color.g, color.r, 0]);
         for row in y..y.saturating_add(height).min(self.height) {
             for column in x..x.saturating_add(width).min(self.width) {
                 // SAFETY: `row < height` and `column < width <= stride`, and

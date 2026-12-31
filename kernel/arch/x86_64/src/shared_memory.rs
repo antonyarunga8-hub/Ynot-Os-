@@ -2,7 +2,7 @@
 
 use crate::claim::Claim;
 use crate::memory;
-use crate::paging::DirectMap;
+use crate::paging::{self, DirectMap};
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use ynot_abi::Error;
@@ -49,6 +49,30 @@ impl SharedMemory {
             TOTAL.fetch_add(1, Ordering::Relaxed);
         }
         Ok(memory)
+    }
+
+    /// In bytes.
+    pub fn len(&self) -> usize {
+        self.frames.len() * PAGE
+    }
+
+    /// Copies from `offset` on. The range must be inside. Programs can change
+    /// the contents at any time, so read each part only once.
+    pub fn read(&self, mut offset: usize, mut target: &mut [u8]) {
+        assert!(offset <= self.len() && target.len() <= self.len() - offset);
+        while !target.is_empty() {
+            let at = offset % PAGE;
+            let (part, rest) = target.split_at_mut((PAGE - at).min(target.len()));
+            let source = paging::direct(self.frames[offset / PAGE]).wrapping_add(at);
+            // SAFETY: the part lies in one page, which this owns, and `part` is
+            // kernel memory of the same length.
+            unsafe {
+                part.as_mut_ptr()
+                    .copy_from_nonoverlapping(source, part.len())
+            };
+            offset += part.len();
+            target = rest;
+        }
     }
 
     /// The physical address of each page.

@@ -10,6 +10,8 @@ pub mod init {
     pub const DISK: u32 = 2;
     pub const SCREEN: u32 = 3;
     pub const NETWORK: u32 = 4;
+    /// For pictures. The module `display` describes the messages.
+    pub const DISPLAY: u32 = 5;
 }
 
 /// What the text screen does with the bytes of a message. It draws printable
