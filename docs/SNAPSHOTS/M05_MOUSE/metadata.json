@@ -1,0 +1,15 @@
+{
+  "captured": "2026-12-31T05:35:48+00:00",
+  "commit": "306be9331658a6bb26c6379006ae29639ae52b71",
+  "loader_sha256": "8c1fae27d0b1f6a4db53498524c440292d4c963259043e6630c09aa589717e6f",
+  "kernel_sha256": "b8a5b3814fd11600d6b10bdacf503c10e6935cd239bf353ab5ba25e012d1b865",
+  "programs_sha256": "707cf645069d24f32c5e6394f1214e3883519e6fedf5a063e179d495aadc00e2",
+  "volume_sha256": "ecc4a3460fcc1fd3dc545d79c0d1b69dee8ee87aebe117eab954e13936552417",
+  "configuration": "release",
+  "target": "x86-64 UEFI",
+  "emulator": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+  "host": "Windows",
+  "cpu": "max",
+  "memory": "256M",
+  "devices": "virtio disk with the system volume, virtio network card"
+}
