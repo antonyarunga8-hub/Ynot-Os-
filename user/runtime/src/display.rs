@@ -1,9 +1,10 @@
 //! Showing a picture, and the messages that the display service itself uses.
 
 use crate::memory::{self, SharedMemory};
-use crate::{Handle, close, receive_handle, send, send_handle};
+use crate::{Handle, close, poll_for, receive, receive_handle, send, send_handle};
 use ynot_abi::display::{
-    CONNECT, DisplayError, DisplayRequest, MAX_REQUEST, Rect, SIZE_ANSWER, decode_size,
+    CONNECT, DisplayError, DisplayRequest, MAX_REQUEST, PointerEvent, Rect, SIZE_ANSWER,
+    decode_size,
 };
 
 type Answer = ([u8; SIZE_ANSWER], usize, Option<Handle>);
@@ -67,6 +68,38 @@ pub fn show(display: Handle, part: Rect) -> Result<(), DisplayError> {
 
 pub fn hide(display: Handle) -> Result<(), DisplayError> {
     request(display, DisplayRequest::Hide, None).map(drop)
+}
+
+/// Waits for the console to send the right to show a picture, which it does at
+/// once if the program was run with `draw`.
+pub fn from_console(console: Handle) -> Option<Handle> {
+    if poll_for(&[console], 1000) != Ok(1) {
+        return None;
+    }
+    receive_handle(console, &mut [0; 128]).ok()?.1
+}
+
+/// What the mouse pointer does on a program's picture.
+pub struct PointerEvents(Handle);
+
+impl PointerEvents {
+    /// `display` is what [`connect`] returned. Ends an earlier one.
+    pub fn new(display: Handle) -> Result<Self, DisplayError> {
+        let (_, _, given) = request(display, DisplayRequest::Pointer, None)?;
+        given.map(Self).ok_or(DisplayError::NoAnswer)
+    }
+
+    /// Waits for the next event.
+    pub fn next(&self) -> Result<PointerEvent, DisplayError> {
+        let mut buffer = [0; 16];
+        let event = send(self.0, b"").and_then(|()| receive(self.0, &mut buffer));
+        let event = event.map_err(|_| DisplayError::NoAnswer)?;
+        PointerEvent::decode(event).ok_or(DisplayError::NoAnswer)
+    }
+
+    pub fn channel(&self) -> Handle {
+        self.0
+    }
 }
 
 /// A picture on the screen. It starts black, and goes when the channel closes.

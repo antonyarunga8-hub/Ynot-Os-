@@ -4,7 +4,7 @@ Tests run the actual operating system. Compiling is not evidence that something 
 
 | Level | What it covers | Where |
 |---|---|---|
-| Unit | Portable logic, on the host | `abi`, `boot/protocol`, `boot/elf`, `kernel/core`, `kernel/arch/x86_64/paging`, `user/console`, `user/fs`, `user/net` |
+| Unit | Portable logic, on the host | `abi`, `boot/protocol`, `boot/elf`, `kernel/core`, `kernel/arch/x86_64/paging`, `user/console`, `user/display`, `user/fs`, `user/net` |
 | Randomised | Corrupted kernel headers, program archives and ACPI tables; network frames; every pair of keyboard bytes; a volume with each of its bytes changed in turn; the frame allocator, page tables, heap and scheduling policy under random use | Same crates |
 | Boot | The release kernel, repeated, with minimal and full CPU features, both APIC modes, RAM above 4 GiB, an older chipset, and devices behind a PCI bridge | `tools/ynot.py boot-test` |
 | Fault injection | Twenty deliberate faults, each of which must be stopped and reported | Same |
@@ -19,6 +19,7 @@ Tests run the actual operating system. Compiling is not evidence that something 
 | Shared memory | Rules kept and broken by a second program, memory that outlives its creator, every limit, and a program that takes all it can. Also with 128 MiB, and 20 times over without losing a page | Same |
 | Console | A whole session at an emulated keyboard: every command, mistakes, Ctrl+C on a waiting and on a busy program, and programs that crash, flood the screen or try to erase it. What the screen shows is read from its pixels. Also on a small screen, without a keyboard, without a screen, and with a kernel crash | Same |
 | Display | Pictures in front of each other, changed in part, and removed; text that is written while covered; and an [attack](SECURITY_ARCHITECTURE.md#display). Both interrupt modes. Separately, a program that draws from the console, whose pixels are calculated again in Python, on two screen sizes, during a kernel crash, without a screen, and without the display service | Same |
+| Mouse | Movements that must add up exactly, clicks in order, and far more of both than anyone reads. Through the display service: entering, leaving, dragging, pictures that come and go below the pointer, and clients that break the rules. Both interrupt modes. Separately, a painting whose pixels are compared, and a machine without the controller | Same |
 | Loader rejection | Truncated and invalid kernels | Same |
 | Reproducibility | Two builds in different directories give identical images | `tools/ynot.py repro` |
 
@@ -43,6 +44,8 @@ The network was checked by breaking ten things in turn: waking the driver, givin
 Shared memory was checked by nine breakages: writable views, views of views, executable memory, translations that are not flushed, mappings that do not keep memory alive, not unmapping at the end, never releasing, no limit on the total, and no reserve for other programs. At first nothing noticed the last two. The first gap led to the reserve and to the test with 128 MiB, the second to a test that claims memory without mapping it.
 
 The display was checked by thirteen breakages: parts, picture sizes and memory sizes that the driver or the service does not check (six), text drawn over a picture, text that does not come back, a crash report that leaves the picture, red and blue swapped, the wrong order of pictures, a picture that stays after its program, and keeping clients that do not read. The test noticed each. Four of them made the test tool itself fail when the emulator switched off, so it now reports that as a failed test, with the log.
+
+The mouse was checked by eighteen breakages: six of the driver (direction, dropping when full, clicks that move, the interrupt, waking, and bytes that go to the keyboard), eight of the service (a pointer on the text screen, one that leaves a trail, pictures that go or come without the pointer being told, two kinds of wrong questions, the wrong picture, and a channel that stays open), and four of the rules in `user/display`. Three are noticed only by the unit tests. The first version missed the pointer on the text screen, and now writes new text after moving the mouse.
 
 ## Not covered yet
 

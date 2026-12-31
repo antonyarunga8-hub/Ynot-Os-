@@ -125,13 +125,16 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - Up to eight packets wait while the hardware address of their target is looked up.
 - **Failure:** without a card it ends, and the console says that there is no network. Without a DHCP server it keeps asking, less and less often.
 
-### Display service (`user/programs/src/bin/display.rs`)
+### Display service (`user/display`, `user/programs/src/bin/display.rs`)
 
 - An isolated program on the system volume ([ADR 0018](DECISIONS/0018-display.md)). It puts the pictures of other programs together into one of the whole screen. `init` gives it the display device, and gives the channel to it to the console.
 - A channel that it gives out stands for the right to show one picture. Up to 16 can be open. Pictures are in the middle of the screen, the newest on top.
 - **Invariant:** it never waits for a client. One that does not read its answers is dropped, and its picture with it.
 - **Invariant:** it checks every size and position before it uses them, and never interprets pixels, because a client can change them at any time.
 - **Failure:** without a screen, or with one that does not fit into 16 MiB, it ends, and the console says that there is no display.
+- It also gets the mouse, and draws the pointer in front of everything ([ADR 0019](DECISIONS/0019-mouse.md)). `user/display` decides who may know about it.
+- **Invariant:** a program hears of the pointer only while it is on that program's picture, or while a button that was pressed there is still held.
+- A program asks for each pointer event and gets one answer. Until then, up to 16 are kept: movements replace each other, and clicks stay in order.
 
 ### Console (`user/console`, `user/programs/src/bin/console.rs`)
 
@@ -147,7 +150,7 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - PCI devices are found by following bridges from bus 0. Each bus is visited once, so faulty bridges cannot cause a loop.
 - Discovery only reads. It does not change any device.
 
-### Drivers (`keyboard.rs`, `virtio.rs`, `virtio_block.rs`, `virtio_net.rs`, `ioapic.rs`)
+### Drivers (`ps2.rs`, `keyboard.rs`, `mouse.rs`, `virtio.rs`, `virtio_block.rs`, `virtio_net.rs`, `ioapic.rs`)
 
 - Drivers run in the kernel, by [ADR 0009](DECISIONS/0009-where-drivers-run.md). Each has a thread that talks to one program over an ordinary channel, so the program cannot tell where the driver runs. `abi/src/devices.rs` defines the messages.
 - A PCI driver states which devices it is for, how to start one, and what to do when it interrupts. The kernel gives it the first device that matches ([ADR 0015](DECISIONS/0015-pci-driver-interface.md)). Both virtio drivers share the code for queues.
@@ -156,6 +159,7 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - Older devices interrupt through the I/O APIC. PCI devices use MSI-X, because routing their older interrupt lines would need an ACPI interpreter.
 - **Failure:** a device that is missing or misbehaves at boot is logged, and the system runs without it. A disk that does not finish a request within five seconds is reset, so that it cannot write to memory later, and its channel closes.
 - Keys arrive with their position and their character on a US keyboard. If nobody reads them, the kernel keeps 64 bytes and drops the rest.
+- The mouse shares the controller and one interrupt with the keyboard, and either works without the other. It reports movement and buttons. If nobody reads them, movements are added up, and up to 16 clicks are kept. The sum and the last state of the buttons are always right.
 - The text screen (`screen.rs`) draws printable ASCII, and can erase the last character and clear. The kernel log leaves the screen while a program uses it. A crash report takes the screen back, unless the crash happened while drawing.
 - The display driver (`display.rs`) copies parts of one picture from shared memory to the screen, one row at a time, so that others can run in between. Programs never get the screen's own memory. While a picture is shown, the text screen remembers its text without drawing it.
 - The disk is read-only, handles one request at a time, and returns at most 1 KiB for each.
@@ -187,8 +191,8 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - Only the first 256 bytes of PCI configuration space are reachable. That is enough for the drivers planned so far.
 - A driver serves one program at a time. Only the first virtio disk and the first network card are used, and the disk that the system starts from has no driver.
 - Networks: no TCP, names, IPv6 or fragments, and no packets over 1010 bytes. Programs run from the console cannot use the network. An address is not checked for being in use by another machine.
-- Every pixel is copied twice, by the processor. Nothing waits for the screen's refresh, so moving pictures can tear. Pictures cannot be moved, and get no keys or clicks of their own.
+- Every pixel is copied twice, by the processor. Nothing waits for the screen's refresh, so moving pictures can tear. Pictures cannot be moved, and programs get no keys of their own.
 - The console runs one program at a time, and cannot give it files or arguments. It has no history, and output that has scrolled away is gone.
-- Only US keyboard layout. No mouse, and no USB apart from keyboards that firmware presents as PS/2.
+- Only US keyboard layout. No mouse wheel, and no USB apart from keyboards and mice that firmware presents as PS/2. A mouse that is connected later is not noticed.
 - Only one processor is used, however many ACPI reports.
 - Processors that start in five-level paging mode are refused.

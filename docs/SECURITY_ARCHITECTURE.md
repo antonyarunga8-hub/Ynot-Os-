@@ -65,11 +65,13 @@ A test image shares memory with a program that keeps the rules, then with ones t
 
 A test image uses the display driver and the release display service well and badly. It asks for parts outside the picture, sizes that overflow, pictures larger than their memory, and nonsense, opens more pictures than allowed, and never reads its answers. None may stop the driver or the service, or change what others show. The test compares the pixels on the emulated screen with what should be there. Programs run with `run` get no display, and a kernel crash report replaces any picture.
 
+A second test image does the same for the mouse. A program must hear nothing of what happens on the pictures of others, including a drag that crosses its own. Programs that ask for events in a wrong way lose that channel, and one that never asks holds nobody up.
+
 ## What is not enforced
 
 - **Volumes are not authenticated.** Their checksums detect accidents. Anyone who can write to the disk can replace its contents and the checksums too, **including the programs on it**. One of them is the console, which gets the keyboard, the screen and the right to start programs. The kernel itself still limits it like any program.
 - **The network is not trustworthy.** Nothing on it is authenticated or encrypted. Anyone on the same network can answer in place of the DHCP server, the gateway or any other machine. Ports and transaction numbers can be guessed, because the system has no source of random numbers.
-- **A picture can imitate anything**, such as the console asking for a password, because nothing on the screen says which program drew it. The display service itself can see every picture.
+- **A picture can imitate anything**, such as the console asking for a password, because nothing on the screen says which program drew it. The display service itself can see every picture, and all that the mouse does. A picture that appears just before a click also gets that click.
 - There is no firewall. Closed ports ignore what they get, and the machine answers pings.
 - **No verified boot.** Anyone who can write to the boot partition can replace the kernel or its command line. The parser checks that a kernel is well formed, not that it is authentic.
 - No permissions beyond handles, no users, and no resource accounting apart from fixed limits. One program can use up all shared memory. A program can use as much processor time as the scheduler gives it.

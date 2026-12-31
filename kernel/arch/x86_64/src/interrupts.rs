@@ -2,7 +2,7 @@
 
 use crate::cpu::{self, Processor, in8, out8};
 use crate::devices::DRIVERS;
-use crate::{keyboard, paging, thread};
+use crate::{paging, ps2, thread};
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};
 use ynot_x86_paging::MapError;
@@ -13,7 +13,8 @@ pub const TICKS_PER_SECOND: u32 = 100;
 const LEGACY_FIRST: u8 = 0x20;
 const LEGACY_LAST: u8 = 0x2F;
 const TIMER: u8 = 0x30;
-pub const KEYBOARD: u8 = 0x31;
+/// For the keyboard and the mouse, which share a controller.
+pub const PS2: u8 = 0x31;
 /// The first of the vectors for the drivers in [`DRIVERS`].
 pub const FIRST_PCI: u8 = 0x32;
 const SPURIOUS: u8 = 0xFF;
@@ -132,10 +133,10 @@ pub fn handle(vector: u64) -> bool {
             thread::on_tick(now);
             true
         }
-        v if v >= KEYBOARD as u64 && v < FIRST_PCI as u64 + DRIVERS.len() as u64 => {
+        v if v >= PS2 as u64 && v < FIRST_PCI as u64 + DRIVERS.len() as u64 => {
             match v.checked_sub(FIRST_PCI as u64) {
                 Some(index) => (DRIVERS[index as usize].on_interrupt)(),
-                None => keyboard::on_interrupt(),
+                None => ps2::on_interrupt(),
             }
             write(END_OF_INTERRUPT, 0);
             // Whoever was waiting for the device can run at once.

@@ -41,8 +41,9 @@ fn run(launcher: Handle) -> Result<bool, Error> {
     match mount(root, Handle(init::DISK)).and_then(|()| show(root)) {
         Ok(()) => {
             good = talk_to_echo(launcher, root)?;
-            let (network, first) = start_service(launcher, root, "network", init::NETWORK)?;
-            let (display, second) = start_service(launcher, root, "display", init::DISPLAY)?;
+            let (network, first) = start_service(launcher, root, "network", &[init::NETWORK])?;
+            let (display, second) =
+                start_service(launcher, root, "display", &[init::DISPLAY, init::MOUSE])?;
             run_console(launcher, root, [network, display])?;
             for service in [first, second].into_iter().flatten() {
                 good &= wait(service)? == ExitStatus::Exited(0);
@@ -98,13 +99,13 @@ fn talk_to_echo(launcher: Handle, root: Handle) -> Result<bool, Error> {
     Ok(wait(echo)? == ExitStatus::Exited(0))
 }
 
-/// Starts a service from the system volume and gives it a device. Returns a
+/// Starts a service from the system volume and gives it devices. Returns a
 /// channel to the service, which is closed if there is none, and its process.
 fn start_service(
     launcher: Handle,
     root: Handle,
     name: &str,
-    device: u32,
+    devices: &[u32],
 ) -> Result<(Handle, Option<Handle>), Error> {
     // SAFETY: as in `talk_to_echo`.
     let buffer = unsafe { &mut *addr_of_mut!(PROGRAM) };
@@ -113,8 +114,10 @@ fn start_service(
     let path = core::str::from_utf8(path.as_bytes()).unwrap_or("");
     match load_program(launcher, root, path, name, buffer, theirs) {
         Ok(service) => {
-            // Fails only if the service has ended, which its clients notice.
-            let _ = send_handle(ours, b"", Handle(device));
+            for device in devices {
+                // Fails only if the service has ended, which its clients notice.
+                let _ = send_handle(ours, b"", Handle(*device));
+            }
             Ok((ours, Some(service)))
         }
         Err(problem) => {

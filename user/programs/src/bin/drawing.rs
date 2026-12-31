@@ -152,7 +152,9 @@ fn picture(service: Handle, width: u32, height: u32, color: u32) -> Result<Pictu
 fn check_service(launcher: Handle, device: Handle) -> Outcome {
     let (service, theirs) = channel().map_err(|_| "no channel")?;
     let process = start(launcher, "display", Some(theirs)).map_err(|_| "no service")?;
-    send_handle(service, b"", device).map_err(|_| "no service")?;
+    for device in [device, Handle(init::MOUSE)] {
+        send_handle(service, b"", device).map_err(|_| "no service")?;
+    }
 
     let display = connect(service).map_err(|_| "not connected")?;
     let (width, height) = screen_size(display).map_err(|_| "no size")?;

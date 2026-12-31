@@ -9,6 +9,7 @@ import argparse
 import dataclasses
 import hashlib
 import json
+import math
 import os
 import platform
 import re
@@ -31,9 +32,10 @@ KERNEL_TARGET = "x86_64-unknown-none"
 LOADER_TARGET = "x86_64-unknown-uefi"
 # Needed before the system volume can be read, so in the boot image.
 BOOT_PROGRAMS = ["init", "files"]
-VOLUME_PROGRAMS = ["console", "display", "echo", "mandelbrot", "network", "primes"]
+VOLUME_PROGRAMS = ["console", "display", "echo", "mandelbrot", "network", "paint",
+                   "primes"]
 TEST_PROGRAMS = ["isolation", "attack", "hardware", "storage", "reader", "stopping", "netcheck",
-                 "sharing", "drawing"]
+                 "sharing", "drawing", "pointing"]
 READY = "boot: boot sequence complete"
 EXIT_SUCCESS, EXIT_FAILURE = 33, 35  # see kernel/arch/x86_64/src/qemu.rs
 
@@ -141,6 +143,12 @@ class Binaries:
             "display": self.programs["display"],
         })
 
+    def pointing_archive(self) -> bytes:
+        return build_archive({
+            "init": self.programs["pointing"],
+            "display": self.programs["display"],
+        })
+
     def network_archive(self) -> bytes:
         return build_archive({
             "init": self.programs["netcheck"],
@@ -237,12 +245,13 @@ def quote(path: Path) -> str:
 
 def boot(image: bytes, cpu: str, memory: str, machine: str = "q35", until: str | None = None,
          timeout: float = 240, devices: tuple[str, ...] = (),
-         disk: bytes | None = None, steps: tuple[tuple[str | re.Pattern | Callable, str], ...] = (),
+         disk: bytes | None = None, steps: tuple[tuple[str | re.Pattern | Callable, str | Callable], ...] = (),
          capture: Path | None = None, with_peer: bool = False) -> tuple[int | None, str]:
     """Boots an image headless. Returns (exit status, serial output).
 
     `disk` is attached as a virtio disk. Each of the `steps` is a text to wait
-    for, or a pattern, and what to do then: type a text (see `press_keys`), or
+    for, or a pattern, and what to do then: type a text (see `press_keys`),
+    use the mouse (see `mouse`), or
     one of the actions below. The text must appear on the screen or, if it starts with
     "serial:", on the serial port after the last such text. A function gets the
     width, height and pixels of the screen instead, and says whether they fit. What the screen
@@ -306,6 +315,8 @@ def boot(image: bytes, cpu: str, memory: str, machine: str = "q35", until: str |
                                 ("bps_rd", "bps_wr", "iops", "iops_rd", "iops_wr"), 0)
                             monitor.execute("block_set_io_throttle", device="extra", bps=1,
                                             **limits)
+                        elif callable(action):
+                            action(monitor)
                         else:
                             press_keys(monitor, action)
                         continue
@@ -348,6 +359,35 @@ def press_keys(monitor: "Monitor", text: str) -> None:
         time.sleep(0.2)  # QEMU holds each key for a tenth of a second
 
 
+def mouse(*actions: tuple[int, int] | str, then: str = "") -> Callable:
+    """Moves the mouse, to the right and down, or changes a button: "left"
+    presses it, and "-left" releases it. Then types a text."""
+    def perform(monitor: "Monitor") -> None:
+        def send(*events: tuple[str, dict]) -> None:
+            monitor.execute("input-send-event", events=[
+                {"type": kind, "data": data} for kind, data in events])
+
+        def move(x: int, y: int) -> None:
+            send(("rel", {"axis": "x", "value": x}), ("rel", {"axis": "y", "value": y}))
+        for action in actions:
+            if isinstance(action, str):
+                send(("btn", {"button": action.removeprefix("-"),
+                              "down": not action.startswith("-")}))
+                time.sleep(0.05)
+                continue
+            # A mouse cannot say more than 255 at once.
+            steps = max(1, -(-max(map(abs, action)) // 100))
+            for step in range(steps):
+                move(*(part * (step + 1) // steps - part * step // steps for part in action))
+                time.sleep(0.02)
+        # QEMU sends what it still holds back only when something happens.
+        for _ in range(3):
+            time.sleep(0.05)
+            move(0, 0)
+        press_keys(monitor, then)
+    return perform
+
+
 def read_pixels(monitor: "Monitor", picture: Path) -> tuple[int, int, bytes]:
     """The width and height of the emulated display, and three bytes a pixel."""
     monitor.execute("screendump", filename=str(picture))
@@ -367,6 +407,13 @@ def shows(*parts: tuple[int, int, int, int, int]) -> Callable:
             for left, top, right, bottom, color in parts for y in range(top, bottom))
     check.__qualname__ = f"shows{parts}"
     return check
+
+
+def shows_pointer(x: int, y: int, *parts: tuple[int, int, int, int, int]) -> Callable:
+    """Checks for the pointer at a place, and as `shows`."""
+    return shows((x, y, x + 1, y + 1, 0), (x, y + 8, x + 1, y + 9, 0),
+                 (x + 1, y + 3, x + 3, y + 4, 0xFFFFFF), (x + 5, y + 11, x + 6, y + 12, 0xFFFFFF),
+                 (x + 8, y + 17, x + 9, y + 18, 0xFFFFFF), *parts)
 
 
 def shows_mandelbrot(width: int, height: int, pixels: bytes) -> bool:
@@ -484,7 +531,8 @@ BOOTED = [
 
 HEALTHY = BOOTED + [
     "[user ] init: volume: about/, 1 entries",
-    "[user ] init: volume: programs/, 6 entries",
+    "[user ] init: volume: programs/, 7 entries",
+    "mouse: ready",
     "[user ] display: ready, 1280 x 800",
     "[user ] init: volume: welcome.txt, 83 bytes",
     "[user ] init: Welcome to Ynot OS.",
@@ -511,6 +559,36 @@ DRAWING_SESSION = (
     (shows((540, 350, 740, 450, BLUE), (0, 0, 1280, 350, BACKGROUND)), "x"),
     (re.compile(r"look: text after pictures$"), "x"),
 )
+# What user/programs/src/bin/pointing.rs asks for.
+MANY = ("left", (20, -12), "-left", (20, -12)) * 10
+POINTING_SESSION = (
+    ("serial:pointing: move", mouse((30, -20))),
+    ("serial:pointing: click", mouse("left", "right", "-left", "-right", "middle", "-middle")),
+    ("serial:pointing: do much", mouse(*MANY, "right", then="x")),
+    ("serial:pointing: let go", mouse("-right")),
+    ("serial:pointing: move without pictures", mouse((-3000, -3000), then="x")),
+    (re.compile(r"pointing: look at the text$"), ""),
+    # The pointer would be in the corner, where there is never any text.
+    (shows((0, 0, 1280, 8, BACKGROUND), (0, 0, 8, 800, BACKGROUND)), "x"),
+    ("serial:pointing: to red", mouse((550, 360))),
+    ("serial:pointing: look at red", ""),
+    (shows_pointer(550, 360, (540, 350, 550, 450, RED), (562, 350, 590, 450, RED),
+                   (590, 370, 690, 430, GREEN)), "x"),
+    ("serial:pointing: to green", mouse((50, 20))),
+    ("serial:pointing: drag", mouse("left", (-200, 0))),
+    ("serial:pointing: look at the drag", ""),
+    (shows_pointer(400, 380, (412, 350, 540, 450, BACKGROUND), (540, 350, 590, 450, RED),
+                   (590, 370, 690, 430, GREEN)), "x"),
+    ("serial:pointing: drop", mouse("-left")),
+    ("serial:pointing: back to red", mouse((150, 0))),
+    ("serial:pointing: press", mouse("left")),
+    ("serial:pointing: carry to green", mouse((50, 0), "-left")),
+    ("serial:pointing: do much on green",
+     mouse(*("left", (4, 3), "-left", (-4, -3)) * 20, (40, 30), "right", then="x")),
+    ("serial:pointing: stop", mouse("-right")),
+)
+# What paint.rs shows. Its picture starts at 320, 200, and the mouse in the middle.
+INK, CHERRY, BLUE_PAINT, PAPER = 0x1B1F2A, 0xD63A2F, 0x2B6CC4, 0xF7F5EE
 ISOLATED = [
     "'attack' caused exception 14 (page fault)",
     "read at 0xffffffff80000000: protection violation",
@@ -563,7 +641,7 @@ CONSOLE_SESSION = (
     ("attack was stopped\n> _", "exit\n"),
 )
 FORBIDDEN = [UNFINISHED, "NOT STOPPED", "ISOLATION FAILED", "HARDWARE FAILED", "STORAGE FAILED", "STOPPING FAILED",
-             "SHARING FAILED", "DRAWING FAILED", "NETWORK FAILED", "PEER FAILED", "network: not available", "[peer ] a ",
+             "SHARING FAILED", "DRAWING FAILED", "POINTING FAILED", "NETWORK FAILED", "PEER FAILED", "network: not available", "[peer ] a ",
              "keyboard: not available",
              "disk: not available", "disk: stopped", "interrupts are not available",
              "\n[info ] boot: forged"]
@@ -725,12 +803,31 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
                 ("there is nothing with that name\n> _", "draw echo\n"),
                 ("running echo, Ctrl+C stops it\n", "\x03"),
                 ("echo was stopped\n> _", "exit\n")))
+    for cpu in ("qemu64,-x2apic", "max"):
+        case(f"pointing, {cpu}", kernel, "exit=qemu", EXIT_SUCCESS,
+             ["mouse: ready", "[user ] init: pointing test passed", "init finished", READY],
+             cpu=cpu, archive=binaries.pointing_archive(), steps=POINTING_SESSION)
+    case("painting with the mouse", kernel, "exit=qemu", EXIT_SUCCESS, HEALTHY,
+         steps=(("serial:console: ready", "draw paint\n"),
+                (shows((320, 240, 960, 600, PAPER), (320, 200, 426, 240, INK),
+                       (426, 200, 532, 232, CHERRY), (426, 232, 960, 240, INK)),
+                 mouse("left", (100, 0), "-left", (0, 50))),
+                (shows_pointer(740, 450, (638, 398, 743, 403, INK), (638, 403, 740, 440, PAPER)),
+                 # Picks another color, paints out of the picture, and wipes.
+                 mouse((-260, -230), "left", "-left", (0, 280), "left", (-400, 0), "-left",
+                       (580, -100), "right", (30, 0), "-right", (0, 150))),
+                (shows_pointer(690, 550, (320, 498, 483, 503, CHERRY), (426, 232, 960, 240, CHERRY),
+                               (0, 498, 320, 503, BACKGROUND), (638, 398, 651, 403, INK),
+                               (651, 398, 700, 403, PAPER), (700, 398, 743, 403, INK)), "\x03"),
+                ("paint was stopped\n> _", "run paint\n"),
+                ("so use 'draw paint'\npaint ended\n> _", "exit\n")))
     case("a crash report replaces a picture", kernel, "", None,
          ["FATAL EXCEPTION 2", "system halted"],
          steps=(("serial:console: ready", "draw mandelbrot\n"), (shows_mandelbrot, NMI),
                 ("\n[error] cpu: FATAL EXCEPTION 2", STOP)))
     case("console without a keyboard", kernel, "exit=qemu", EXIT_SUCCESS,
-         ["keyboard: not available", "there is no screen or no keyboard",
+         ["keyboard: not available", "mouse: not available",
+          "[user ] display: ready, 1280 x 800", "there is no screen or no keyboard",
           "the console ended: Exited(2)", "init finished", READY], machine="q35,i8042=off", steps=())
     case("console on a small screen", kernel, "exit=qemu", EXIT_SUCCESS,
          ["framebuffer 800x600", "init finished", READY],
@@ -890,6 +987,33 @@ class Monitor:
             return ""
 
 
+def write_name(monitor: "Monitor") -> None:
+    """Writes YNOT in paint.rs, with one color for each letter."""
+    circle = [(round(365 + 45 * math.sin(math.tau * step / 24)),
+               round(195 - 75 * math.cos(math.tau * step / 24))) for step in range(25)]
+    letters = [
+        (1, [[(80, 120), (120, 190), (120, 270)], [(160, 120), (120, 190)]]),
+        (2, [[(200, 270), (200, 120), (280, 270), (280, 120)]]),
+        (3, [circle]),
+        (4, [[(450, 120), (550, 120)], [(500, 120), (500, 270)]]),
+    ]
+    actions, place = [], (320, 200)
+
+    def go(target: tuple[int, int]) -> None:
+        nonlocal place
+        actions.append((target[0] - place[0], target[1] - place[1]))
+        place = target
+    for color, strokes in letters:
+        for start, *others in [[(color * 106 + 53, 15)], *strokes]:
+            go(start)
+            actions.append("left")
+            for target in others:
+                go(target)
+            actions.append("-left")
+    go((540, 280))
+    mouse(*actions)(monitor)
+
+
 def snapshot(folder: Path) -> None:
     """Boots the release image and captures its real screen and serial log."""
     image, binaries = release_image()
@@ -904,7 +1028,10 @@ def snapshot(folder: Path) -> None:
              ("hardware ", "ping 10.0.2.2\n"),
              (re.compile(r"(10\.0\.2\.2 replied [^\n]*\n){3}> _"), "run primes\n"),
              (re.compile(r"\d+ primes up to \d+"), "\x03"),
-             ("primes was stopped\n> _", "draw mandelbrot\n"), (shows_mandelbrot, STOP))
+             ("primes was stopped\n> _", "draw paint\n"),
+             (shows((320, 240, 960, 600, PAPER)), write_name),
+             # Where the last stroke ends, and the end of its color.
+             (shows_pointer(320 + 540, 200 + 280, (818, 320, 823, 470, BLUE_PAINT)), STOP))
     _, log = boot(image.read_bytes(), "max", "256M", disk=system_volume(binaries), steps=steps,
                   capture=picture, devices=NETWORK_CARD)
     if not picture.exists():
@@ -944,6 +1071,7 @@ def reproducible() -> Binaries:
             image += binaries.hardware_archive() + binaries.storage_archive()
             image += binaries.stopping_archive() + binaries.network_archive()
             image += binaries.sharing_archive() + binaries.drawing_archive()
+            image += binaries.pointing_archive()
             digests.append(hashlib.sha256(image).hexdigest())
     if digests[0] != digests[1]:
         raise ToolError(f"builds differ: {digests[0]} and {digests[1]}")

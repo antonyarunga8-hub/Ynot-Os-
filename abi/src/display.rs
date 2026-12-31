@@ -108,6 +108,10 @@ pub enum DisplayRequest {
     /// Takes the picture off the screen. The driver keeps it for the next
     /// [`Self::Show`], and the service forgets it.
     Hide,
+    /// Only for the service. The answer carries a channel for the mouse pointer:
+    /// each empty message on it is answered with the next [`PointerEvent`], once
+    /// there is one. It replaces the previous channel.
+    Pointer,
 }
 
 impl DisplayRequest {
@@ -117,6 +121,7 @@ impl DisplayRequest {
             Self::Picture { width, height } => (1, Rect::of_size(width, height), 17),
             Self::Show(rect) => (2, rect, 17),
             Self::Hide => (3, Rect::of_size(0, 0), 1),
+            Self::Pointer => (4, Rect::of_size(0, 0), 1),
         };
         buffer[0] = kind;
         buffer[1..].copy_from_slice(&rect.encode());
@@ -138,6 +143,7 @@ impl DisplayRequest {
             },
             (2, rest) => Rect::decode(rest).map(Self::Show),
             (3, []) => Some(Self::Hide),
+            (4, []) => Some(Self::Pointer),
             _ => None,
         }
     }
@@ -158,6 +164,46 @@ pub fn decode_size(answer: &[u8]) -> Option<(u32, u32)> {
     match answer.as_chunks::<4>() {
         ([width, height], []) => Some((number(width), number(height))),
         _ => None,
+    }
+}
+
+/// Where the mouse pointer is, for the program whose picture it is on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PointerEvent {
+    /// Whether it belongs to the picture. If not, everything else is zero, and
+    /// nothing follows until it comes back.
+    pub present: bool,
+    /// See [`super::devices::buttons`].
+    pub buttons: u8,
+    /// From the left edge of the picture. Outside it while a button is held.
+    pub x: i32,
+    /// From the top edge.
+    pub y: i32,
+}
+
+impl PointerEvent {
+    pub fn encode(self) -> [u8; 10] {
+        let mut message = [0; 10];
+        message[0] = self.present as u8;
+        message[1] = self.buttons;
+        message[2..6].copy_from_slice(&self.x.to_le_bytes());
+        message[6..].copy_from_slice(&self.y.to_le_bytes());
+        message
+    }
+
+    pub fn decode(message: &[u8]) -> Option<Self> {
+        let [present @ 0..=1, buttons, place @ ..] = message else {
+            return None;
+        };
+        let ([x, y], []) = place.as_chunks::<4>() else {
+            return None;
+        };
+        Some(Self {
+            present: *present == 1,
+            buttons: *buttons,
+            x: i32::from_le_bytes(*x),
+            y: i32::from_le_bytes(*y),
+        })
     }
 }
 
@@ -205,6 +251,7 @@ mod tests {
             },
             DisplayRequest::Show(rect(1, 2, 3, u32::MAX)),
             DisplayRequest::Hide,
+            DisplayRequest::Pointer,
         ];
         for request in requests {
             let mut buffer = [0; MAX_REQUEST];
@@ -218,11 +265,25 @@ mod tests {
         }
         let mut moved = [1; MAX_REQUEST];
         assert_eq!(DisplayRequest::decode(&moved), None);
-        moved[0] = 4;
+        moved[0] = 5;
         assert_eq!(DisplayRequest::decode(&moved), None);
         assert_eq!(DisplayRequest::decode(&CONNECT), None);
         assert_eq!(decode_size(&encode_size(1280, 800)[1..]), Some((1280, 800)));
         assert_eq!(decode_size(&[0; 7]), None);
+    }
+
+    #[test]
+    fn pointer_events_round_trip() {
+        let event = PointerEvent {
+            present: true,
+            buttons: 5,
+            x: -3,
+            y: 1 << 20,
+        };
+        let message = event.encode();
+        assert_eq!(PointerEvent::decode(&message), Some(event));
+        assert_eq!(PointerEvent::decode(&message[..9]), None);
+        assert_eq!(PointerEvent::decode(&[2; 10]), None);
     }
 
     #[test]

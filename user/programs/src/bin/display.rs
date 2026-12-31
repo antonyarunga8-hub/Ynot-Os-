@@ -1,14 +1,19 @@
-//! The display service. Gets the display device in its first message, then puts
-//! the pictures of its clients together until every one has gone. The messages
-//! are described in `ynot_abi::display`.
+//! The display service. Gets the display device and the mouse in its first two
+//! messages, then puts the pictures of its clients together, and the mouse
+//! pointer in front of them, until every client has gone. The messages are
+//! described in `ynot_abi::display`.
 //!
 //! Clients are not trusted. The service never waits for one, and copies pixels
 //! without looking at them, because they can change at any time.
 #![no_std]
 #![no_main]
 
+use ynot_display::{Events, News, Pointer, pixel};
 use ynot_user::abi::MAX_MESSAGE;
-use ynot_user::abi::display::{CONNECT, DisplayError, DisplayRequest, Rect, encode_size};
+use ynot_user::abi::display::{
+    CONNECT, DisplayError, DisplayRequest, PointerEvent, Rect, encode_size,
+};
+use ynot_user::devices::read_mouse;
 use ynot_user::display::{give_picture, hide, screen_size, show};
 use ynot_user::memory::{SharedMemory, create, open};
 use ynot_user::{Handle, channel, close, poll, print, receive_handle, try_send};
@@ -29,10 +34,33 @@ struct Picture {
     order: u64,
 }
 
+/// Tells a client about the pointer.
+struct Listener {
+    channel: Handle,
+    /// Whether the client waits for an event.
+    is_asking: bool,
+    events: Events,
+}
+
 struct Client {
     channel: Handle,
     picture: Option<Picture>,
+    listener: Option<Listener>,
 }
+
+type Clients = [Option<Client>; MAX_CLIENTS];
+
+/// Whom a channel belongs to.
+#[derive(Clone, Copy)]
+enum Source {
+    Root,
+    Mouse,
+    Client(usize),
+    Listener(usize),
+}
+
+/// Everything that can be waited for at once.
+const MAX_SOURCES: usize = 2 + 2 * MAX_CLIENTS;
 
 struct Service {
     device: Handle,
@@ -42,7 +70,10 @@ struct Service {
     whole: SharedMemory,
     /// Who can connect others. `None` once it has gone.
     root: Option<Handle>,
-    clients: [Option<Client>; MAX_CLIENTS],
+    /// `None` if there is none.
+    mouse: Option<Handle>,
+    pointer: Pointer,
+    clients: Clients,
     next_order: u64,
 }
 
@@ -59,7 +90,8 @@ fn main(first: Option<Handle>) -> u32 {
     let Some(root) = first else {
         return 1;
     };
-    let Ok((_, Some(device))) = receive_handle(root, &mut [0; MAX_MESSAGE]) else {
+    let next = || receive_handle(root, &mut [0; MAX_MESSAGE]).ok()?.1;
+    let (Some(device), Some(mouse)) = (next(), next()) else {
         return 2;
     };
     let Ok((width, height)) = screen_size(device) else {
@@ -87,6 +119,8 @@ fn main(first: Option<Handle>) -> u32 {
         height,
         whole,
         root: Some(root),
+        mouse: Some(mouse),
+        pointer: Pointer::new(width, height),
         clients: [const { None }; MAX_CLIENTS],
         next_order: 0,
     };
@@ -105,31 +139,69 @@ fn answer(channel: Handle, message: &[u8], give: Option<Handle>) -> bool {
     sent
 }
 
+/// The client whose picture is in front at a place on the screen.
+fn topmost(clients: &Clients, x: u32, y: u32) -> Option<usize> {
+    let point = Rect {
+        x,
+        y,
+        width: 1,
+        height: 1,
+    };
+    let pictures = clients.iter().enumerate().filter_map(|(index, client)| {
+        let picture = client.as_ref()?.picture.as_ref()?;
+        picture.place.intersection(&point)?;
+        Some((picture.order, index))
+    });
+    pictures.max().map(|(_, index)| index)
+}
+
+impl Listener {
+    /// Sends the next event if the client asked for it. Returns whether the
+    /// client can still be reached.
+    fn send(&mut self) -> bool {
+        if !self.is_asking {
+            return true;
+        }
+        let Some(event) = self.events.pop() else {
+            return true;
+        };
+        self.is_asking = false;
+        answer(self.channel, &event.encode(), None)
+    }
+}
+
 impl Service {
     fn run(&mut self) -> Result<(), Gone> {
         while self.root.is_some() || self.clients.iter().any(Option::is_some) {
-            let mut handles = [Handle(0); 1 + MAX_CLIENTS];
-            // Which client each handle belongs to, or none for the root.
-            let mut owners = [None; 1 + MAX_CLIENTS];
+            let mut handles = [Handle(0); MAX_SOURCES];
+            let mut sources = [Source::Root; MAX_SOURCES];
             let mut count = 0;
+            let mut add = |handle, source| {
+                (handles[count], sources[count]) = (handle, source);
+                count += 1;
+            };
+            // The root first. So a client that leaves during this round cannot
+            // have its place taken before the next.
             if let Some(root) = self.root {
-                handles[0] = root;
-                count = 1;
+                add(root, Source::Root);
+            }
+            if let Some(mouse) = self.mouse {
+                add(mouse, Source::Mouse);
             }
             for (index, client) in self.clients.iter().enumerate() {
-                if let Some(client) = client {
-                    (handles[count], owners[count]) = (client.channel, Some(index));
-                    count += 1;
+                let Some(client) = client else { continue };
+                add(client.channel, Source::Client(index));
+                if let Some(listener) = &client.listener {
+                    add(listener.channel, Source::Listener(index));
                 }
             }
             let ready = poll(&handles[..count]).map_err(|_| Gone)?;
-            for (index, owner) in owners[..count].iter().enumerate() {
-                if ready >> index & 1 == 0 {
-                    continue;
-                }
-                match owner {
-                    Some(client) => self.serve(*client)?,
-                    None => self.serve_root(handles[index]),
+            for index in (0..count).filter(|index| ready >> index & 1 != 0) {
+                match sources[index] {
+                    Source::Root => self.serve_root(handles[index]),
+                    Source::Mouse => self.serve_mouse(handles[index])?,
+                    Source::Client(client) => self.serve(client)?,
+                    Source::Listener(client) => self.serve_listener(client, handles[index]),
                 }
             }
         }
@@ -168,6 +240,7 @@ impl Service {
         *free = Some(Client {
             channel,
             picture: None,
+            listener: None,
         });
         Ok(theirs)
     }
@@ -200,6 +273,17 @@ impl Service {
                     self.remove_picture(index)?;
                     Ok(())
                 }
+                Some(DisplayRequest::Pointer) if memory.is_none() => {
+                    let (code, theirs) = match self.listen(index) {
+                        Ok(theirs) => (0, Some(theirs)),
+                        Err(error) => (error as u8, None),
+                    };
+                    return if answer(channel, &[code], theirs) {
+                        Ok(())
+                    } else {
+                        self.drop_client(index)
+                    };
+                }
                 _ => Err(DisplayError::BadRequest),
             };
             let code = done.map_or_else(|error| error as u8, |()| 0);
@@ -216,8 +300,116 @@ impl Service {
         self.remove_picture(index)?;
         if let Some(client) = self.clients[index].take() {
             let _ = close(client.channel);
+            if let Some(listener) = client.listener {
+                let _ = close(listener.channel);
+            }
         }
         Ok(())
+    }
+
+    /// Opens a channel for the pointer, and returns the client's end.
+    fn listen(&mut self, index: usize) -> Result<Handle, DisplayError> {
+        let client = self.clients[index].as_mut();
+        let client = client.ok_or(DisplayError::BadRequest)?;
+        // Before the old one closes, so that they cannot be mistaken.
+        let (channel, theirs) = channel().map_err(|_| DisplayError::TooMany)?;
+        let old = client.listener.replace(Listener {
+            channel,
+            is_asking: false,
+            events: Events::new(),
+        });
+        if let Some(old) = old {
+            let _ = close(old.channel);
+        }
+        if self.pointer.owner() == Some(index) {
+            self.tell(News::At(index));
+        }
+        Ok(theirs)
+    }
+
+    /// A client asks for the next event. `channel` is where, and can have been
+    /// replaced in the meantime.
+    fn serve_listener(&mut self, index: usize, channel: Handle) {
+        let Some(client) = &mut self.clients[index] else {
+            return;
+        };
+        let Some(listener) = client.listener.as_mut().filter(|l| l.channel == channel) else {
+            return;
+        };
+        let mut buffer = [0; MAX_MESSAGE];
+        let is_right = match receive_handle(channel, &mut buffer) {
+            Ok((message, None)) => message.is_empty() && !listener.is_asking,
+            Ok((_, Some(unwanted))) => {
+                let _ = close(unwanted);
+                false
+            }
+            Err(_) => false,
+        };
+        listener.is_asking = true;
+        if !is_right || !listener.send() {
+            let _ = close(channel);
+            client.listener = None;
+        }
+    }
+
+    fn tell(&mut self, news: News) {
+        let (News::At(index) | News::Left(index)) = news;
+        let Some(client) = &mut self.clients[index] else {
+            return;
+        };
+        let Some(listener) = &mut client.listener else {
+            return;
+        };
+        listener.events.push(match (news, &client.picture) {
+            (News::At(_), Some(picture)) => PointerEvent {
+                present: true,
+                buttons: self.pointer.buttons,
+                x: self.pointer.x as i32 - picture.place.x as i32,
+                y: self.pointer.y as i32 - picture.place.y as i32,
+            },
+            _ => PointerEvent::default(),
+        });
+        if !listener.send() {
+            let _ = close(listener.channel);
+            client.listener = None;
+        }
+    }
+
+    fn serve_mouse(&mut self, mouse: Handle) -> Result<(), Gone> {
+        let Ok(event) = read_mouse(mouse) else {
+            // Everything else works without it.
+            let _ = close(mouse);
+            self.mouse = None;
+            return Ok(());
+        };
+        let before = self.pointer.area();
+        let clients = &self.clients;
+        let news = self.pointer.feed(event, |x, y| topmost(clients, x, y));
+        news.into_iter().flatten().for_each(|news| self.tell(news));
+        // Without a picture, the screen belongs to the text.
+        if self.pictures().next().is_none() {
+            return Ok(());
+        }
+        let screen = Rect::of_size(self.width, self.height);
+        for area in [before, self.pointer.area()] {
+            if let Some(part) = area.intersection(&screen) {
+                self.redraw(part)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn settle_pointer(&mut self) {
+        let clients = &self.clients;
+        let news = self.pointer.settle(|x, y| topmost(clients, x, y));
+        news.into_iter().flatten().for_each(|news| self.tell(news));
+    }
+
+    /// The picture of a client is about to go, or has just gone.
+    fn part_from_pointer(&mut self, index: usize) {
+        if self.pointer.forget(index) {
+            self.tell(News::Left(index));
+        }
     }
 
     fn set_picture(
@@ -232,6 +424,8 @@ impl Service {
         let Some(memory) = memory.filter(|memory| fits && memory.len() >= needed()) else {
             return Ok(Err(DisplayError::BadRequest));
         };
+        // What the client knows about the pointer is about the old picture.
+        self.part_from_pointer(index);
         self.next_order += 1;
         if let Some(client) = &mut self.clients[index] {
             client.picture = Some(Picture {
@@ -240,6 +434,7 @@ impl Service {
                 order: self.next_order,
             });
         }
+        self.settle_pointer();
         self.redraw(Rect::of_size(self.width, self.height))?;
         Ok(Ok(()))
     }
@@ -267,6 +462,8 @@ impl Service {
         if client.and_then(|client| client.picture.take()).is_none() {
             return Ok(());
         }
+        self.part_from_pointer(index);
+        self.settle_pointer();
         if self.pictures().next().is_some() {
             return self.redraw(Rect::of_size(self.width, self.height));
         }
@@ -306,6 +503,15 @@ impl Service {
                     picture
                         .memory
                         .read(start + (both.x - place.x) as usize, target);
+                }
+            }
+            if self.pointer.is_visible
+                && let Some(both) = self.pointer.area().intersection(&line)
+            {
+                for x in both.x..both.x + both.width {
+                    if let Some(color) = pixel(x - self.pointer.x, y - self.pointer.y) {
+                        row[(x - part.x) as usize] = color;
+                    }
                 }
             }
             let start = y as usize * self.width as usize;

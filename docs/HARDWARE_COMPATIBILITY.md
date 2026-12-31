@@ -6,7 +6,7 @@ A platform is listed as working only after a recorded test on it.
 
 | Platform | State | Evidence |
 |---|---|---|
-| QEMU 11.2.0, `q35`, UEFI (edk2), x86-64 | Boots | [M05 snapshot](SNAPSHOTS/M05_DISPLAY/README.md) |
+| QEMU 11.2.0, `q35`, UEFI (edk2), x86-64 | Boots | [M05 snapshot](SNAPSHOTS/M05_MOUSE/README.md) |
 | Any physical PC | **Never tested** | None |
 | ARM64 | Not started (M7) | None |
 | RISC-V | Not started | None |
@@ -20,7 +20,8 @@ A platform is listed as working only after a recorded test on it.
 | Local APIC timer, x2APIC and memory-mapped | Working, in QEMU |
 | UEFI linear framebuffer | Text and pictures, in QEMU at 1280 × 800 and 800 × 600 |
 | PS/2 keyboard, US layout | Working, in QEMU |
-| Mouse, touch, USB input | None |
+| PS/2 mouse, three buttons, no wheel | Working, in QEMU |
+| Touch, USB input | None |
 | PCI devices | Found and listed, in QEMU (`q35` and `pc` machines) |
 | I/O APIC | Working, in QEMU |
 | Virtio disk | Read-only, in QEMU |

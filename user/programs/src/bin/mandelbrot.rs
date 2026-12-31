@@ -3,8 +3,8 @@
 #![no_main]
 
 use ynot_user::abi::display::Rect;
-use ynot_user::display::Picture;
-use ynot_user::{Handle, poll, poll_for, receive_handle, send};
+use ynot_user::display::{Picture, from_console};
+use ynot_user::{Handle, poll, send};
 
 ynot_user::program!(main);
 
@@ -42,13 +42,9 @@ fn main(channel: Option<Handle>) -> u32 {
     let Some(channel) = channel else {
         return 1;
     };
-    // The console sends the display at once, if it does.
-    if poll_for(&[channel], 1000) != Ok(1) {
+    let Some(display) = from_console(channel) else {
         let _ = send(channel, b"this needs the screen, so use 'draw mandelbrot'");
         return 0;
-    }
-    let Ok((_, Some(display))) = receive_handle(channel, &mut [0; 128]) else {
-        return 2;
     };
     let Ok(picture) = Picture::new(display, WIDTH, HEIGHT) else {
         let _ = send(channel, b"the screen is too small");
