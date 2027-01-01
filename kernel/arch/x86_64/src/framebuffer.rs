@@ -1,7 +1,7 @@
 //! Linear framebuffer provided by the boot loader.
 
 use ynot_boot_protocol::{BootInfo, PixelFormat};
-use ynot_kernel_core::console::{Color, Surface};
+use ynot_text::{Color, Surface};
 
 pub struct LinearFramebuffer {
     base: *mut u32,

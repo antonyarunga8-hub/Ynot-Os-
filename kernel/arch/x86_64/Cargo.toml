@@ -15,6 +15,7 @@ ynot-abi.workspace = true
 ynot-boot-protocol.workspace = true
 ynot-elf.workspace = true
 ynot-kernel-core.workspace = true
+ynot-text.workspace = true
 ynot-x86-paging.workspace = true
 
 [lints]

@@ -67,11 +67,14 @@ A test image uses the display driver and the release display service well and ba
 
 A second test image does the same for the mouse. A program must hear nothing of what happens on the pictures of others, including a drag that crosses its own. Programs that ask for events in a wrong way lose that channel, and one that never asks holds nobody up.
 
+A third is about windows. Titles that cannot be read are refused. Keys reach only the window in front, a program that hides its picture and shows another does not get the keyboard back, and the frame stays on the screen however far a window is dragged. A window closes without the help of its program, but not if the button is let go somewhere else.
+
 ## What is not enforced
 
 - **Volumes are not authenticated.** Their checksums detect accidents. Anyone who can write to the disk can replace its contents and the checksums too, **including the programs on it**. One of them is the console, which gets the keyboard, the screen and the right to start programs. The kernel itself still limits it like any program.
 - **The network is not trustworthy.** Nothing on it is authenticated or encrypted. Anyone on the same network can answer in place of the DHCP server, the gateway or any other machine. Ports and transaction numbers can be guessed, because the system has no source of random numbers.
-- **A picture can imitate anything**, such as the console asking for a password, because nothing on the screen says which program drew it. The display service itself can see every picture, and all that the mouse does. A picture that appears just before a click also gets that click.
+- **A picture can still imitate anything inside its frame**, even another window with a title of its own. Only the outermost frame is drawn by the system, and people have to know that. Its title is the name of a program's file, and says nothing about who made it.
+- The display service can see every picture, every key and all that the mouse does. A program that appears just before a click or a key gets it, because its first picture comes to the front.
 - There is no firewall. Closed ports ignore what they get, and the machine answers pings.
 - **No verified boot.** Anyone who can write to the boot partition can replace the kernel or its command line. The parser checks that a kernel is well formed, not that it is authentic.
 - No permissions beyond handles, no users, and no resource accounting apart from fixed limits. One program can use up all shared memory. A program can use as much processor time as the scheduler gives it.

@@ -4,8 +4,8 @@
 #![no_main]
 
 use ynot_user::abi::devices::buttons;
-use ynot_user::abi::display::{DisplayError, Rect};
-use ynot_user::display::{Picture, PointerEvents, from_console};
+use ynot_user::abi::display::{DisplayError, Event, Rect};
+use ynot_user::display::{Events, Picture, from_console};
 use ynot_user::{Handle, send};
 
 ynot_user::program!(main);
@@ -102,15 +102,15 @@ fn main(channel: Option<Handle>) -> u32 {
         let _ = send(channel, b"the screen is too small");
         return 0;
     };
-    // Fails once the display has gone.
+    // Ends once the window has been closed.
     match paint(display, Paper { picture }) {
-        Ok(()) => 0,
+        Ok(()) | Err(DisplayError::NoAnswer) => 0,
         Err(_) => 3,
     }
 }
 
 fn paint(display: Handle, paper: Paper) -> Result<(), DisplayError> {
-    let events = PointerEvents::new(display)?;
+    let events = Events::new(display)?;
     let mut chosen = 0;
     paper.picture.fill(Rect::of_size(WIDTH, HEIGHT), PAPER);
     paper.show_colors(chosen)?;
@@ -118,7 +118,9 @@ fn paint(display: Handle, paper: Paper) -> Result<(), DisplayError> {
     // Where the last event was, and its buttons.
     let mut before = None;
     loop {
-        let event = events.next()?;
+        let Event::Pointer(event) = events.next()? else {
+            continue;
+        };
         if !event.present {
             before = None;
             continue;

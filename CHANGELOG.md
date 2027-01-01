@@ -38,7 +38,9 @@
 - A sample program that draws, `mandelbrot`.
 - A PS/2 mouse driver, and a pointer that the display service draws. Programs learn what it does on their own picture.
 - A sample program that uses the mouse, `paint`.
-- Architecture documentation and decision records 0001 to 0019.
+- Windows with frames, titles and a cross, which the display service draws. The one in front gets the keys.
+- The console has a window, runs several programs at once, and has `programs` and `stop`.
+- Architecture documentation and decision records 0001 to 0020.
 
 ### Changed
 

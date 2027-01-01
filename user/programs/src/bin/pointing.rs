@@ -4,14 +4,15 @@
 #![no_std]
 #![no_main]
 
+use ynot_programs::{no_device, start_display};
 use ynot_user::abi::Error;
 use ynot_user::abi::ExitStatus::Exited;
 use ynot_user::abi::devices::buttons::{LEFT, MIDDLE, RIGHT};
 use ynot_user::abi::devices::{MouseEvent, init};
-use ynot_user::abi::display::{PointerEvent, Rect};
+use ynot_user::abi::display::{Event, PointerEvent, Rect};
 use ynot_user::devices::{read_key, read_mouse};
-use ynot_user::display::{Picture, PointerEvents, connect, hide, screen_size};
-use ynot_user::{Handle, channel, close, poll_for, print, receive, send, send_handle, start, wait};
+use ynot_user::display::{Events, Picture, connect, hide, screen_size};
+use ynot_user::{Handle, channel, close, poll_for, print, receive, send, send_handle, wait};
 
 ynot_user::program!(main);
 
@@ -104,13 +105,13 @@ fn check_mouse() -> Outcome {
 
 struct Client {
     display: Handle,
-    events: PointerEvents,
+    events: Events,
     picture: Picture,
 }
 
 fn client(service: Handle, width: u32, height: u32, color: u32) -> Outcome<Client> {
-    let display = connect(service).map_err(|_| "not connected")?;
-    let events = PointerEvents::new(display).map_err(|_| "no pointer")?;
+    let display = connect(service, "picture", false).map_err(|_| "not connected")?;
+    let events = Events::new(display).map_err(|_| "no pointer")?;
     let picture = Picture::new(display, width, height).map_err(|_| "no picture")?;
     picture.fill(Rect::of_size(width, height), color);
     picture.show_all().map_err(|_| "not shown")?;
@@ -132,7 +133,12 @@ fn at(x: i32, y: i32, buttons: u8) -> PointerEvent {
 
 impl Client {
     fn next(&self) -> Outcome<PointerEvent> {
-        self.events.next().map_err(|_| "no event")
+        loop {
+            // The test of windows is about the rest.
+            if let Event::Pointer(event) = self.events.next().map_err(|_| "no event")? {
+                return Ok(event);
+            }
+        }
     }
 
     /// The very next event must be this one.
@@ -178,12 +184,8 @@ impl Client {
 }
 
 fn check_service(launcher: Handle) -> Outcome {
-    let (service, theirs) = channel().map_err(|_| "no channel")?;
-    let process = start(launcher, "display", Some(theirs)).map_err(|_| "no service")?;
-    for device in [Handle(init::DISPLAY), MOUSE] {
-        send_handle(service, b"", device).map_err(|_| "no service")?;
-    }
-    let idle = connect(service).map_err(|_| "not connected")?;
+    let (service, process) = start_display(launcher, MOUSE, no_device()?)?;
+    let idle = connect(service, "picture", false).map_err(|_| "not connected")?;
     screen_size(idle).map_err(|_| "no size")?;
     // From the middle to the corner. The text must stay.
     print!("pointing: move without pictures");
@@ -192,7 +194,7 @@ fn check_service(launcher: Handle) -> Outcome {
     print!("pointing: look at the text");
     wait_for_key()?;
 
-    // Red from 540, 350 to 740, 450. Green in front, from 590, 370 to 690, 430.
+    // Red from 540, 363 to 740, 463. Green in front, from 618, 411 to 718, 471.
     let red = client(service, 200, 100, RED)?;
     let green = client(service, 100, 60, GREEN)?;
     print!("pointing: to red");
@@ -212,20 +214,20 @@ fn check_service(launcher: Handle) -> Outcome {
     green.expect(GONE)?;
     print!("pointing: back to red");
     // It heard nothing of the drag across it, or this would not come next.
-    red.expect_soon(at(10, 30, 0))?;
+    red.expect_soon(at(10, 58, 0))?;
 
     // Something comes in front without any movement, and goes again.
     let blue = client(service, 300, 200, BLUE)?;
     red.expect(GONE)?;
-    blue.expect(at(60, 80, 0))?;
+    blue.expect(at(4, 52, 0))?;
     hide(blue.display).map_err(|_| "not hidden")?;
     blue.expect(GONE)?;
-    red.expect(at(10, 30, 0))?;
+    red.expect(at(10, 58, 0))?;
     blue.leave()?;
 
     // The picture goes while a button is pressed on it.
     print!("pointing: press");
-    red.expect(at(10, 30, LEFT))?;
+    red.expect(at(10, 58, LEFT))?;
     hide(red.display).map_err(|_| "not hidden")?;
     red.expect(GONE)?;
     print!("pointing: carry to green");
@@ -243,9 +245,9 @@ fn check_service(launcher: Handle) -> Outcome {
 
 /// Clients that ask in the wrong way lose their channel, and nothing else.
 fn check_rudeness(service: Handle, green: &Client) -> Outcome {
-    let display = connect(service).map_err(|_| "not connected")?;
-    let open = || PointerEvents::new(display).map_err(|_| "no pointer");
-    let is_closed = |events: &PointerEvents| {
+    let display = connect(service, "picture", false).map_err(|_| "not connected")?;
+    let open = || Events::new(display).map_err(|_| "no pointer");
+    let is_closed = |events: &Events| {
         receive(events.channel(), &mut [0; 16]).map(<[u8]>::len) == Err(Error::Closed)
     };
     let twice = open()?;
@@ -271,15 +273,15 @@ fn check_rudeness(service: Handle, green: &Client) -> Outcome {
     // Green does not ask for a long time, and then hears only what matters.
     print!("pointing: do much on green");
     wait_for_key()?;
-    let other = connect(service).map_err(|_| "the service is stuck")?;
+    let other = connect(service, "picture", false).map_err(|_| "the service is stuck")?;
     screen_size(other).map_err(|_| "the service is stuck")?;
     close(other).map_err(|_| "not closed")?;
     let mut count = 1;
     while green.next()? != at(50, 40, RIGHT) {
         count += 1;
-        check(count < 24, "too many events were kept")?;
+        check(count < 40, "too many events were kept")?;
     }
-    check(count > 10, "clicks were lost too early")?;
+    check(count > 25, "clicks were lost too early")?;
     print!("pointing: stop");
     green.expect(at(50, 40, 0))
 }

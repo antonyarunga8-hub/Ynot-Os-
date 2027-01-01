@@ -1,9 +1,36 @@
 //! Shared by the test programs.
 #![no_std]
 
+use ynot_user::abi::devices::init;
 use ynot_user::abi::files::{Kind, MAX_FILE_NAME};
 use ynot_user::files::{entry, info, open, read};
-use ynot_user::{Handle, close};
+use ynot_user::{Handle, channel, close, receive, send_handle, start};
+
+/// Starts the display service and gives it its devices. Returns a channel to it,
+/// and its process.
+pub fn start_display(
+    launcher: Handle,
+    mouse: Handle,
+    keyboard: Handle,
+) -> Result<(Handle, Handle), &'static str> {
+    let (service, theirs) = channel().map_err(|_| "no channel")?;
+    let process = start(launcher, "display", Some(theirs)).map_err(|_| "no service")?;
+    send_handle(service, b"", Handle(init::DISPLAY)).map_err(|_| "no service")?;
+    if receive(service, &mut [0; 1]) != Ok(&[0]) {
+        return Err("the service is not ready");
+    }
+    for device in [mouse, keyboard] {
+        send_handle(service, b"", device).map_err(|_| "no service")?;
+    }
+    Ok((service, process))
+}
+
+/// In place of a device that a test keeps for itself.
+pub fn no_device() -> Result<Handle, &'static str> {
+    let (closed, other) = channel().map_err(|_| "no channel")?;
+    close(other).map_err(|_| "not closed")?;
+    Ok(closed)
+}
 
 /// Checks a directory in which every file is named after its length and holds
 /// the pattern in `tools/ynot.py`.

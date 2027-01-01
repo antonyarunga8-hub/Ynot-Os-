@@ -127,19 +127,22 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 
 ### Display service (`user/display`, `user/programs/src/bin/display.rs`)
 
-- An isolated program on the system volume ([ADR 0018](DECISIONS/0018-display.md)). It puts the pictures of other programs together into one of the whole screen. `init` gives it the display device, and gives the channel to it to the console.
-- A channel that it gives out stands for the right to show one picture. Up to 16 can be open. Pictures are in the middle of the screen, the newest on top.
+- An isolated program on the system volume ([ADR 0018](DECISIONS/0018-display.md)). It puts the windows of other programs together into one picture of the whole screen. `init` gives it the display device, and gives the channel to it to the console.
+- A channel that it gives out stands for the right to one window. Up to 16 can be open.
+- **Invariant:** the service draws the frame of every window, and whoever gave the right chose its title. The frame is always entirely on the screen, though other windows can cover it ([ADR 0020](DECISIONS/0020-windows.md)).
 - **Invariant:** it never waits for a client. One that does not read its answers is dropped, and its picture with it.
 - **Invariant:** it checks every size and position before it uses them, and never interprets pixels, because a client can change them at any time.
-- **Failure:** without a screen, or with one that does not fit into 16 MiB, it ends, and the console says that there is no display.
-- It also gets the mouse, and draws the pointer in front of everything ([ADR 0019](DECISIONS/0019-mouse.md)). `user/display` decides who may know about it.
+- **Failure:** without a screen, or with one that does not fit into 16 MiB, it ends. It gets the mouse and the keyboard only after it has said that it works, so without it the console uses the text screen and the keyboard itself.
+- **Invariant:** keys go only to the window in front. Only a program's first picture comes to the front by itself.
+- It draws the mouse pointer in front of everything ([ADR 0019](DECISIONS/0019-mouse.md)). `user/display` decides who may know about it, and where windows and their parts are.
 - **Invariant:** a program hears of the pointer only while it is on that program's picture, or while a button that was pressed there is still held.
-- A program asks for each pointer event and gets one answer. Until then, up to 16 are kept: movements replace each other, and clicks stay in order.
+- A program asks for each event of the mouse or the keyboard and gets one answer. Until then, up to 32 are kept: movements replace each other, clicks and keys stay in order, and keys that do not fit are lost.
 
 ### Console (`user/console`, `user/programs/src/bin/console.rs`)
 
-- An ordinary program on the system volume ([ADR 0014](DECISIONS/0014-text-console.md)). `init` starts it and gives it the launcher, the keyboard, the screen, the root directory, the network and the display.
-- **Invariant:** a program that it runs gets one channel, and with `draw` the right to show a picture. It cannot read files, use the network or see keys meant for others.
+- An ordinary program on the system volume ([ADR 0014](DECISIONS/0014-text-console.md)). `init` starts it and gives it the launcher, the keyboard, the screen, the root directory, the network and the display. It has a window if there is a display service, and otherwise the text screen.
+- Up to eight programs run at once. Lines from those that `draw` started appear above the one being typed, with the program's name.
+- **Invariant:** a program that it starts gets one channel, and with `draw` the right to a window. It cannot read files, use the network or see keys meant for others. It ends with the console at the latest.
 - **Invariant:** text from a program or a file loses its control characters before it is shown.
 - After every line of output it looks at the keyboard, so Ctrl+C works however much a program writes.
 
@@ -191,8 +194,9 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - Only the first 256 bytes of PCI configuration space are reachable. That is enough for the drivers planned so far.
 - A driver serves one program at a time. Only the first virtio disk and the first network card are used, and the disk that the system starts from has no driver.
 - Networks: no TCP, names, IPv6 or fragments, and no packets over 1010 bytes. Programs run from the console cannot use the network. An address is not checked for being in use by another machine.
-- Every pixel is copied twice, by the processor. Nothing waits for the screen's refresh, so moving pictures can tear. Pictures cannot be moved, and programs get no keys of their own.
-- The console runs one program at a time, and cannot give it files or arguments. It has no history, and output that has scrolled away is gone.
+- Every pixel is copied twice, by the processor. Nothing waits for the screen's refresh, so moving pictures can tear. Moving a window draws everything below it again. Windows have a fixed size.
+- If the display service fails, the console ends too, because the service had the keyboard.
+- The console cannot give programs files or arguments. It has no history, and output that has scrolled away is gone.
 - Only US keyboard layout. No mouse wheel, and no USB apart from keyboards and mice that firmware presents as PS/2. A mouse that is connected later is not noticed.
 - Only one processor is used, however many ACPI reports.
 - Processors that start in five-level paging mode are refused.

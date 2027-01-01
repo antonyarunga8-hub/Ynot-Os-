@@ -2,8 +2,9 @@
 
 use crate::memory::{self, SharedMemory};
 use crate::{Handle, close, poll_for, receive, receive_handle, send, send_handle};
+use ynot_abi::MAX_NAME;
 use ynot_abi::display::{
-    CONNECT, DisplayError, DisplayRequest, MAX_REQUEST, PointerEvent, Rect, SIZE_ANSWER,
+    Connect, DisplayError, DisplayRequest, Event, MAX_EVENT, MAX_REQUEST, Rect, SIZE_ANSWER,
     decode_size,
 };
 
@@ -37,13 +38,18 @@ fn request(
     ask(display, request.encode(&mut [0; MAX_REQUEST]), give)
 }
 
-/// Asks for a new channel with the right to show one picture.
-pub fn connect(service: Handle) -> Result<Handle, DisplayError> {
-    let (_, _, given) = ask(service, &CONNECT, None)?;
+/// Asks for a new channel with the right to one window with this title.
+pub fn connect(service: Handle, title: &str, can_close: bool) -> Result<Handle, DisplayError> {
+    let connect = Connect {
+        title: title.as_bytes(),
+        can_close,
+    };
+    let (_, _, given) = ask(service, connect.encode(&mut [0; 2 + MAX_NAME]), None)?;
     given.ok_or(DisplayError::NoAnswer)
 }
 
-/// The width and height of the screen.
+/// The width and height of the screen, or from the service, of the largest
+/// picture that can be shown.
 pub fn screen_size(display: Handle) -> Result<(u32, u32), DisplayError> {
     let (answer, length, _) = request(display, DisplayRequest::Size, None)?;
     decode_size(&answer[1..length]).ok_or(DisplayError::NoAnswer)
@@ -79,22 +85,32 @@ pub fn from_console(console: Handle) -> Option<Handle> {
     receive_handle(console, &mut [0; 128]).ok()?.1
 }
 
-/// What the mouse pointer does on a program's picture.
-pub struct PointerEvents(Handle);
+/// What the mouse and the keyboard do in a program's window.
+pub struct Events(Handle);
 
-impl PointerEvents {
+impl Events {
     /// `display` is what [`connect`] returned. Ends an earlier one.
     pub fn new(display: Handle) -> Result<Self, DisplayError> {
-        let (_, _, given) = request(display, DisplayRequest::Pointer, None)?;
+        let (_, _, given) = request(display, DisplayRequest::Events, None)?;
         given.map(Self).ok_or(DisplayError::NoAnswer)
     }
 
     /// Waits for the next event.
-    pub fn next(&self) -> Result<PointerEvent, DisplayError> {
-        let mut buffer = [0; 16];
-        let event = send(self.0, b"").and_then(|()| receive(self.0, &mut buffer));
-        let event = event.map_err(|_| DisplayError::NoAnswer)?;
-        PointerEvent::decode(event).ok_or(DisplayError::NoAnswer)
+    pub fn next(&self) -> Result<Event, DisplayError> {
+        self.ask()?;
+        self.receive()
+    }
+
+    /// Asks for the next event. The channel is ready to be received from once
+    /// there is one. Must not be used twice without [`Self::receive`].
+    pub fn ask(&self) -> Result<(), DisplayError> {
+        send(self.0, b"").map_err(|_| DisplayError::NoAnswer)
+    }
+
+    pub fn receive(&self) -> Result<Event, DisplayError> {
+        let mut buffer = [0; MAX_EVENT];
+        let event = receive(self.0, &mut buffer).map_err(|_| DisplayError::NoAnswer)?;
+        Event::decode(event).ok_or(DisplayError::NoAnswer)
     }
 
     pub fn channel(&self) -> Handle {

@@ -1,15 +1,19 @@
-//! Text console drawn on a pixel surface.
+//! A text console drawn on a pixel surface. The kernel uses it for its log, and
+//! the console for its window.
+#![cfg_attr(not(test), no_std)]
+#![forbid(unsafe_code)]
 
-use crate::font::{self, GLYPH_HEIGHT, GLYPH_WIDTH};
+mod font;
+
 use core::fmt;
+pub use font::{GLYPH_HEIGHT, GLYPH_WIDTH, glyph};
 use ynot_abi::devices::screen;
 
-const MAX_COLUMNS: usize = 200;
-const MAX_ROWS: usize = 120;
-/// Blank pixels, before scaling, around each glyph cell.
-const CELL_WIDTH: usize = GLYPH_WIDTH + 1;
-const CELL_HEIGHT: usize = GLYPH_HEIGHT + 3;
-const MARGIN: usize = 8;
+/// With blank pixels, before scaling, around each glyph cell.
+pub const CELL_WIDTH: usize = GLYPH_WIDTH + 1;
+pub const CELL_HEIGHT: usize = GLYPH_HEIGHT + 3;
+/// Around all of the text.
+pub const MARGIN: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Color {
@@ -30,6 +34,11 @@ pub const FOREGROUND: Color = Color {
     b: 0xF0,
 };
 
+/// The size of a pixel of the font on a screen of this width.
+pub const fn scale_for(width: usize) -> usize {
+    if width >= 1000 { 2 } else { 1 }
+}
+
 pub trait Surface {
     fn width(&self) -> usize;
     fn height(&self) -> usize;
@@ -37,7 +46,8 @@ pub trait Surface {
     fn fill(&mut self, x: usize, y: usize, width: usize, height: usize, color: Color);
 }
 
-pub struct Console<S> {
+/// `COLUMNS` and `ROWS` are the most that it can use of a large surface.
+pub struct Console<S, const COLUMNS: usize = 200, const ROWS: usize = 120> {
     surface: S,
     scale: usize,
     columns: usize,
@@ -45,23 +55,22 @@ pub struct Console<S> {
     column: usize,
     row: usize,
     /// What is on screen, so scrolling never reads slow framebuffer memory.
-    cells: [[u8; MAX_COLUMNS]; MAX_ROWS],
+    cells: [[u8; COLUMNS]; ROWS],
     /// The row continues the one above it.
-    continues: [bool; MAX_ROWS],
+    continues: [bool; ROWS],
     /// Something else is on the screen, so only `cells` change.
     covered: bool,
 }
 
-impl<S: Surface> Console<S> {
+impl<S: Surface, const COLUMNS: usize, const ROWS: usize> Console<S, COLUMNS, ROWS> {
     /// `None` if the surface is too small for even one character.
-    pub fn new(mut surface: S) -> Option<Self> {
+    pub fn new(mut surface: S, scale: usize) -> Option<Self> {
         let (width, height) = (surface.width(), surface.height());
-        let scale = if width >= 1000 { 2 } else { 1 };
         let fit = |pixels: usize, cell: usize, max: usize| {
             (pixels.saturating_sub(2 * MARGIN) / (cell * scale)).min(max)
         };
-        let columns = fit(width, CELL_WIDTH, MAX_COLUMNS);
-        let rows = fit(height, CELL_HEIGHT, MAX_ROWS);
+        let columns = fit(width, CELL_WIDTH, COLUMNS);
+        let rows = fit(height, CELL_HEIGHT, ROWS);
         if columns == 0 || rows == 0 {
             return None;
         }
@@ -73,8 +82,8 @@ impl<S: Surface> Console<S> {
             rows,
             column: 0,
             row: 0,
-            cells: [[b' '; MAX_COLUMNS]; MAX_ROWS],
-            continues: [false; MAX_ROWS],
+            cells: [[b' '; COLUMNS]; ROWS],
+            continues: [false; ROWS],
             covered: false,
         })
     }
@@ -96,7 +105,7 @@ impl<S: Surface> Console<S> {
         let y = MARGIN + row * CELL_HEIGHT * scale;
         self.surface
             .fill(x, y, CELL_WIDTH * scale, CELL_HEIGHT * scale, BACKGROUND);
-        for (dy, bits) in font::glyph(byte).iter().enumerate() {
+        for (dy, bits) in glyph(byte).iter().enumerate() {
             for dx in 0..GLYPH_WIDTH {
                 if bits >> (GLYPH_WIDTH - 1 - dx) & 1 == 1 {
                     self.surface
@@ -188,7 +197,7 @@ impl<S: Surface> Console<S> {
             }
         }
         (self.column, self.row) = (0, 0);
-        self.continues = [false; MAX_ROWS];
+        self.continues = [false; ROWS];
     }
 
     /// Text from a program, which can also erase and clear.
@@ -211,7 +220,7 @@ impl<S: Surface> Console<S> {
     }
 }
 
-impl<S: Surface> fmt::Write for Console<S> {
+impl<S: Surface, const COLUMNS: usize, const ROWS: usize> fmt::Write for Console<S, COLUMNS, ROWS> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         text.chars().for_each(|c| self.put(c));
         Ok(())
@@ -264,7 +273,7 @@ mod tests {
 
     // 10 columns by 3 rows at scale 1.
     fn small() -> Console<Memory> {
-        Console::new(Memory::new(76, 46)).unwrap()
+        Console::new(Memory::new(76, 46), 1).unwrap()
     }
 
     #[test]
@@ -348,10 +357,10 @@ mod tests {
 
     #[test]
     fn extreme_surface_sizes_are_handled() {
-        assert!(Console::new(Memory::new(10, 10)).is_none());
-        let mut c = Console::new(Memory::new(5000, 3000)).unwrap();
+        assert!(Console::<_>::new(Memory::new(10, 10), 1).is_none());
+        let mut c = Console::<_>::new(Memory::new(5000, 3000), 2).unwrap();
         for _ in 0..130 {
-            c.write_str(&"x".repeat(MAX_COLUMNS + 1)).unwrap();
+            c.write_str(&"x".repeat(200 + 1)).unwrap();
         }
     }
 }

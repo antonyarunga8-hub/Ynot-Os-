@@ -42,9 +42,9 @@ fn run(launcher: Handle) -> Result<bool, Error> {
         Ok(()) => {
             good = talk_to_echo(launcher, root)?;
             let (network, first) = start_service(launcher, root, "network", &[init::NETWORK])?;
-            let (display, second) =
-                start_service(launcher, root, "display", &[init::DISPLAY, init::MOUSE])?;
-            run_console(launcher, root, [network, display])?;
+            let (display, second) = start_service(launcher, root, "display", &[init::DISPLAY])?;
+            let keyboard = share_input(display)?;
+            run_console(launcher, root, [keyboard, network, display])?;
             for service in [first, second].into_iter().flatten() {
                 good &= wait(service)? == ExitStatus::Exited(0);
             }
@@ -128,9 +128,26 @@ fn start_service(
     }
 }
 
+/// Gives the display service the mouse and the keyboard, but only if it can use
+/// the screen. Otherwise the console needs the keyboard. Returns what to give to
+/// the console, which is a closed channel if the service has the keyboard.
+fn share_input(display: Handle) -> Result<Handle, Error> {
+    let keyboard = Handle(init::KEYBOARD);
+    // Fails if the service has ended, or never started.
+    if receive(display, &mut [0; 1]) != Ok(&[0]) {
+        return Ok(keyboard);
+    }
+    for device in [Handle(init::MOUSE), keyboard] {
+        let _ = send_handle(display, b"", device);
+    }
+    let (closed, other) = channel()?;
+    close(other)?;
+    Ok(closed)
+}
+
 /// Gives the console everything that a person at the keyboard may use, and waits
 /// for it to end.
-fn run_console(launcher: Handle, root: Handle, services: [Handle; 2]) -> Result<(), Error> {
+fn run_console(launcher: Handle, root: Handle, services: [Handle; 3]) -> Result<(), Error> {
     // SAFETY: as in `talk_to_echo`.
     let buffer = unsafe { &mut *addr_of_mut!(PROGRAM) };
     // Its own handle, because `run` closes the other one.
@@ -153,10 +170,10 @@ fn run_console(launcher: Handle, root: Handle, services: [Handle; 2]) -> Result<
             return close(theirs);
         }
     };
-    let [network, display] = services;
+    let [keyboard, network, display] = services;
     let handles = [
         launcher,
-        Handle(init::KEYBOARD),
+        keyboard,
         Handle(init::SCREEN),
         directory,
         network,
