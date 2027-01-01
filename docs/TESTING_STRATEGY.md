@@ -51,6 +51,7 @@ The mouse was checked by eighteen breakages: six of the driver (direction, dropp
 
 ## Not covered yet
 
+- Breaking the code for windows on purpose, as was done for the parts above, to see whether the tests notice.
 - Screens whose pixels are stored red first. QEMU only offers blue first.
 - Drivers and speed of real graphics cards.
 
