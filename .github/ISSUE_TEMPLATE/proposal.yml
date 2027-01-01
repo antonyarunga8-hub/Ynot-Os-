@@ -1,0 +1,17 @@
+name: Proposal
+description: Suggest a change to the system
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Which problem would this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What do you suggest, and which alternatives are there?
+      description: A change of the architecture also needs a decision record. See CONTRIBUTING.md.
+    validations:
+      required: true
