@@ -1,0 +1,106 @@
+ynot-loader 0.1.0
+ynot-loader: kernel 281496 bytes, entry 0xffffffff80000000
+[info ] boot: Ynot OS kernel 0.1.0 (x86-64)
+[info ] boot: command line: ''
+[info ] cpu: AuthenticAMD "QEMU TCG CPU version 2.5+" family 6 model 6 stepping 3 (virtual machine)
+[info ] cpu: breakpoint at 0xffffffff800072d1, resuming
+[info ] cpu: exception handling self-test passed
+[info ] cpu: protections: write-protect on, smep on, smap on, umip on
+[info ] memory: lower half unmapped
+[info ] memory:   254820 KiB usable in 12 region(s)
+[info ] memory:      968 KiB loader+kernel in 4 region(s)
+[info ] memory:       72 KiB acpi-reclaimable in 1 region(s)
+[info ] memory:     2036 KiB acpi-nvs in 5 region(s)
+[info ] memory:     3352 KiB firmware-runtime in 4 region(s)
+[info ] memory: kernel image 336 KiB at physical 0xda50000
+[info ] memory: frame allocator manages 63541 frames of 4 KiB
+[info ] memory: highest usable address 0xfef4000
+[info ] memory: frame self-test passed (257 frames)
+[info ] memory: page tables relocated, kernel image removed from the direct map
+[info ] memory: page-table self-test passed
+[info ] memory: heap self-test passed (1040 KiB mapped)
+[info ] memory: reclaimed 632 KiB from the loader
+[info ] timer: x2APIC timer at 100 Hz (625531 counts per tick)
+[info ] timer: interrupt self-test passed (10 ticks)
+[info ] thread: scheduler self-test passed
+[info ] acpi: 6 tables, 0 rejected
+[info ] acpi: 1 processor(s), of which 1 is used; 1 I/O APIC(s), 5 rerouted interrupts
+[info ] pci: 7 device functions
+[info ] pci: 00:00.0 8086:29c0 host bridge
+[info ] pci: 00:01.0 1234:1111 display
+[info ] pci: 00:02.0 1af4:1000 network
+[info ] pci: 00:03.0 1af4:1001 storage
+[info ] pci: 00:1f.0 8086:2918 ISA bridge
+[info ] pci: 00:1f.2 8086:2922 SATA storage
+[info ] pci: 00:1f.3 8086:2930 SMBus controller
+[info ] keyboard: ready
+[info ] mouse: ready
+[info ] disk: virtio, 235 KiB, read-only
+[info ] network: virtio, address 52:54:00:12:34:56
+[info ] video: framebuffer 1280x800 at 0x80000000
+[info ] process: program 'attack', 30120 bytes
+[info ] process: program 'echo', 20648 bytes
+[info ] process: program 'init', 36392 bytes
+[error] process: 'attack' caused exception 14 (page fault) at 0x40191c
+[error] cpu: read at 0x0: page not mapped
+[error] process: 'attack' (3) was stopped
+[error] process: 'attack' caused exception 14 (page fault) at 0x401930
+[error] cpu: read at 0xffffffff80000000: protection violation
+[error] process: 'attack' (4) was stopped
+[error] process: 'attack' caused exception 14 (page fault) at 0x4018ca
+[error] cpu: read at 0xffff800000100000: protection violation
+[error] process: 'attack' (5) was stopped
+[error] process: 'attack' caused exception 14 (page fault) at 0x4018de
+[error] cpu: write at 0xffffffff80000000: protection violation
+[error] process: 'attack' (6) was stopped
+[error] process: 'attack' caused exception 14 (page fault) at 0xffffffff80000000
+[error] cpu: instruction fetch at 0xffffffff80000000: protection violation
+[error] process: 'attack' (7) was stopped
+[error] process: 'attack' caused exception 14 (page fault) at 0x401902
+[error] cpu: write at 0x400f80: protection violation
+[error] process: 'attack' (8) was stopped
+[error] process: 'attack' caused exception 14 (page fault) at 0x40194d
+[error] cpu: write at 0x404070: protection violation
+[error] process: 'attack' (9) was stopped
+[error] process: 'attack' caused exception 14 (page fault) at 0x404298
+[error] cpu: instruction fetch at 0x404298: protection violation
+[error] process: 'attack' (10) was stopped
+[error] process: 'attack' caused exception 14 (page fault) at 0x406000
+[error] cpu: instruction fetch at 0x406000: protection violation
+[error] process: 'attack' (11) was stopped
+[error] process: 'attack' caused exception 14 (page fault) at 0x4019a3
+[error] cpu: read at 0x7ffffff00000: page not mapped
+[error] process: 'attack' (12) was stopped
+[error] process: 'attack' caused exception 14 (page fault) at 0x400080
+[error] cpu: write at 0x7fffffeeff98: page not mapped
+[error] process: 'attack' (13) was stopped
+[error] process: 'attack' caused exception 0 (divide error) at 0x4018ef
+[error] process: 'attack' (14) was stopped
+[error] process: 'attack' caused exception 6 (invalid opcode) at 0x401a73
+[error] process: 'attack' (15) was stopped
+[error] process: 'attack' caused exception 13 (general protection fault) at 0x40190f
+[error] process: 'attack' (16) was stopped
+[error] process: 'attack' caused exception 13 (general protection fault) at 0x40195a
+[error] process: 'attack' (17) was stopped
+[error] process: 'attack' caused exception 13 (general protection fault) at 0x4018b4
+[error] process: 'attack' (18) was stopped
+[error] process: 'attack' caused exception 13 (general protection fault) at 0x401637
+[error] process: 'attack' (19) was stopped
+[error] process: 'attack' caused exception 13 (general protection fault) at 0x40198d
+[error] process: 'attack' (20) was stopped
+[error] process: 'attack' caused exception 13 (general protection fault) at 0x401a66
+[error] process: 'attack' (21) was stopped
+[error] process: 'attack' caused exception 13 (general protection fault) at 0x401978
+[error] process: 'attack' (22) was stopped
+[error] process: 'attack' caused exception 13 (general protection fault) at 0x401a00
+[error] process: 'attack' (23) was stopped
+[error] process: 'attack' caused exception 1 (debug) at 0x401a97
+[error] process: 'attack' (24) was stopped
+[error] process: 'attack' caused exception 6 (invalid opcode) at 0x401668
+[error] process: 'attack' (25) was stopped
+[error] process: 'attack' caused exception 7 (device not available) at 0x401055
+[error] process: 'attack' (26) was stopped
+[user ] attack: line?[info ] boot: forged ?[2J
+[user ] init: isolation test passed (28 attacks)
+[info ] process: init finished
+[info ] memory: 63338 of 63699 frames free

@@ -3,6 +3,23 @@
 Pictures of Ynot OS while it runs. Every one was taken from the screen of the emulated machine. None is a mockup, and none has been edited.
 
 <!-- list: made by tools/assets.py -->
+| Image | Shows | Captured | Commit | Original |
+|---|---|---|---|---|
+| [boot/ynot-os-first-boot-x86_64.jpg](boot/ynot-os-first-boot-x86_64.jpg) | The first boot: kernel entry and self-tests | 2026-12-29 | Before the first commit | [PNG and details](../../docs/SNAPSHOTS/M01_BOOT/) |
+| [memory/ynot-os-memory-verification.jpg](memory/ynot-os-memory-verification.jpg) | Self-tests of the frame allocator, page tables and heap, and the timer | 2026-12-29 | `4cf7f14` | [PNG and details](../../docs/SNAPSHOTS/M02_KERNEL/) |
+| [scheduler/ynot-os-scheduler-self-test.jpg](scheduler/ynot-os-scheduler-self-test.jpg) | Self-test of threads and the scheduler | 2026-12-29 | `32f4aff` | [PNG and details](../../docs/SNAPSHOTS/M03_THREADS/) |
+| [processes/ynot-os-isolated-programs.jpg](processes/ynot-os-isolated-programs.jpg) | Two isolated programs exchange messages | 2026-12-29 | `0e4a164` | [PNG and details](../../docs/SNAPSHOTS/M03_PROCESSES/) |
+| [processes/ynot-os-loaded-program.jpg](processes/ynot-os-loaded-program.jpg) | A program loaded from the system volume | 2026-12-30 | `506ed9c` | [PNG and details](../../docs/SNAPSHOTS/M04_PROGRAMS/) |
+| [drivers/ynot-os-device-discovery.jpg](drivers/ynot-os-device-discovery.jpg) | ACPI tables and PCI devices | 2026-12-29 | `8dcbb51` | [PNG and details](../../docs/SNAPSHOTS/M04_DEVICES/) |
+| [drivers/ynot-os-keyboard-and-disk.jpg](drivers/ynot-os-keyboard-and-disk.jpg) | The keyboard and disk drivers start | 2026-12-29 | `ca874a4` | [PNG and details](../../docs/SNAPSHOTS/M04_DRIVERS/) |
+| [filesystem/ynot-os-file-service.jpg](filesystem/ynot-os-file-service.jpg) | Files read from the system volume | 2026-12-30 | `2260d94` | [PNG and details](../../docs/SNAPSHOTS/M04_FILES/) |
+| [console/ynot-os-console-session.jpg](console/ynot-os-console-session.jpg) | A session at the text console | 2026-12-30 | `dee22e0` | [PNG and details](../../docs/SNAPSHOTS/M04_CONSOLE/) |
+| [networking/ynot-os-network-and-ping.jpg](networking/ynot-os-network-and-ping.jpg) | An address from DHCP, and ping | 2026-12-30 | `1da36ce` | [PNG and details](../../docs/SNAPSHOTS/M04_NETWORK/) |
+| [graphics/ynot-os-first-picture.jpg](graphics/ynot-os-first-picture.jpg) | A program draws the Mandelbrot set | 2026-12-31 | `a8f61e4` | [PNG and details](../../docs/SNAPSHOTS/M05_DISPLAY/) |
+| [graphics/ynot-os-mouse-and-paint.jpg](graphics/ynot-os-mouse-and-paint.jpg) | Painting with the mouse | 2026-12-31 | `306be93` | [PNG and details](../../docs/SNAPSHOTS/M05_MOUSE/) |
+| [graphics/ynot-os-windows.jpg](graphics/ynot-os-windows.jpg) | Three programs in windows | 2027-01-01 | `df0befb` | [PNG and details](../../docs/SNAPSHOTS/M05_WINDOWS/) |
+| [kernel/ynot-os-crash-report.jpg](kernel/ynot-os-crash-report.jpg) | The crash report after a deliberate read of address zero in the kernel | 2027-01-01 | `c0c47bb` | [PNG and details](../../docs/SNAPSHOTS/M05_CRASH_REPORT/) |
+| [security/ynot-os-isolation-test.jpg](security/ynot-os-isolation-test.jpg) | The end of the test in which hostile programs attack the kernel | 2027-01-01 | `cd7e57e` | [PNG and details](../../docs/SNAPSHOTS/M05_ISOLATION_TEST/) |
 <!-- end of list -->
 
 All of them show the x86-64 system in QEMU, **not physical hardware**. [manifest.json](manifest.json) has the exact build, emulator and checksums for each.

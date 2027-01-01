@@ -1,0 +1,63 @@
+ynot-loader 0.1.0
+ynot-loader: kernel 291448 bytes, entry 0xffffffff80000000
+[info ] boot: Ynot OS kernel 0.1.0 (x86-64)
+[info ] boot: command line: 'fault=null-read'
+[info ] cpu: AuthenticAMD "QEMU TCG CPU version 2.5+" family 6 model 6 stepping 3 (virtual machine)
+[info ] cpu: breakpoint at 0xffffffff800075b1, resuming
+[info ] cpu: exception handling self-test passed
+[info ] cpu: protections: write-protect on, smep on, smap on, umip on
+[info ] memory: lower half unmapped
+[info ] memory:   254824 KiB usable in 12 region(s)
+[info ] memory:      964 KiB loader+kernel in 4 region(s)
+[info ] memory:       72 KiB acpi-reclaimable in 1 region(s)
+[info ] memory:     2036 KiB acpi-nvs in 5 region(s)
+[info ] memory:     3352 KiB firmware-runtime in 4 region(s)
+[info ] memory: kernel image 344 KiB at physical 0xda51000
+[info ] memory: frame allocator manages 63542 frames of 4 KiB
+[info ] memory: highest usable address 0xfef4000
+[info ] memory: frame self-test passed (257 frames)
+[info ] memory: page tables relocated, kernel image removed from the direct map
+[info ] memory: page-table self-test passed
+[info ] memory: heap self-test passed (1040 KiB mapped)
+[info ] memory: reclaimed 620 KiB from the loader
+[info ] timer: x2APIC timer at 100 Hz (625562 counts per tick)
+[info ] timer: interrupt self-test passed (10 ticks)
+[info ] thread: scheduler self-test passed
+[info ] acpi: 6 tables, 0 rejected
+[info ] acpi: 1 processor(s), of which 1 is used; 1 I/O APIC(s), 5 rerouted interrupts
+[info ] pci: 7 device functions
+[info ] pci: 00:00.0 8086:29c0 host bridge
+[info ] pci: 00:01.0 1234:1111 display
+[info ] pci: 00:02.0 1af4:1000 network
+[info ] pci: 00:03.0 1af4:1001 storage
+[info ] pci: 00:1f.0 8086:2918 ISA bridge
+[info ] pci: 00:1f.2 8086:2922 SATA storage
+[info ] pci: 00:1f.3 8086:2930 SMBus controller
+[info ] keyboard: ready
+[info ] mouse: ready
+[info ] disk: virtio, 235 KiB, read-only
+[info ] network: virtio, address 52:54:00:12:34:56
+[info ] video: framebuffer 1280x800 at 0x80000000
+[info ] process: program 'files', 26256 bytes
+[info ] process: program 'init', 37264 bytes
+[user ] init: volume: about/, 1 entries
+[user ] init: volume: programs/, 7 entries
+[user ] init: volume: welcome.txt, 83 bytes
+[user ] init: Welcome to Ynot OS. A program outside the kernel read this from the system volume.
+[user ] init: echo service answered 3 messages
+[user ] network: address 10.0.2.15/24
+[user ] display: ready, 1280 x 800
+[user ] console: ready
+[info ] process: init finished
+[info ] memory: 63377 of 63697 frames free
+[error] cpu: FATAL EXCEPTION 14 (page fault) error code 0x0
+[error] cpu: in thread 'boot'
+[error] cpu: read at 0x0: page not mapped
+[error] cpu: rip ffffffff8001a3cd cs  0008 rflags 00010246
+[error] cpu: rsp ffffffff8004efa0 ss  0000 cr3 0000000000104000
+[error] cpu: rax 0000000000000000 rbx 000000000000f791 rcx 0000000000000000
+[error] cpu: rdx ffffffff80054de8 rsi 0000000000000004 rdi ffffd00000000006
+[error] cpu: rbp ffffffff8004f010 r8  ffffd00000000000 r9  0000000000000000
+[error] cpu: r10 ffffffff8002cd15 r11 0000000000000004 r12 ffffffff8004f028
+[error] cpu: r13 ffffffff80055f80 r14 000000000000f8d1 r15 ffffffff80055ef8
+[error] cpu: system halted

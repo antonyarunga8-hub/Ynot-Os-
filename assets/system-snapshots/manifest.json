@@ -1,0 +1,257 @@
+[
+  {
+    "file": "boot/ynot-os-first-boot-x86_64.jpg",
+    "shows": "The first boot: kernel entry and self-tests",
+    "captured": "2026-12-29T13:05:45+00:00",
+    "commit": "none (repository has no commits yet)",
+    "build": {
+      "kernel_sha256": "295a76d2c7e099ebc51a89acd479859d3ebf5d457197c9a98837565497e5d4e2",
+      "configuration": "release"
+    },
+    "architecture": "x86-64",
+    "environment": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "hardware": "emulated",
+    "verification": "captured from the running system by tools/ynot.py snapshot",
+    "original": "docs/SNAPSHOTS/M01_BOOT/screen.png",
+    "original_sha256": "514775f72049ff2a9ef8209915bd0e8b2861800331647ce56f1affc566133eba",
+    "sha256": "69e1043bedd6cf974e13737c93d82ea5e16cee808de2d81ac37b935a08f28742"
+  },
+  {
+    "file": "memory/ynot-os-memory-verification.jpg",
+    "shows": "Self-tests of the frame allocator, page tables and heap, and the timer",
+    "captured": "2026-12-29T14:13:51+00:00",
+    "commit": "4cf7f14117a36023ce6397d1eaba55b1c720ee28",
+    "build": {
+      "kernel_sha256": "47fbc379796793a7f4049c85baf686b6c1b7bb4657e04ba286d9344e91778250",
+      "configuration": "release"
+    },
+    "architecture": "x86-64",
+    "environment": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "hardware": "emulated",
+    "verification": "captured from the running system by tools/ynot.py snapshot",
+    "original": "docs/SNAPSHOTS/M02_KERNEL/screen.png",
+    "original_sha256": "5f517e63696d3bce6eb3a140f83e0fad3b275992718fc9a77468dfc6ad5287ef",
+    "sha256": "71328c46605b07028eb6700d8076d5281104a5d9a4a4841670e2f563d2f2dd28"
+  },
+  {
+    "file": "scheduler/ynot-os-scheduler-self-test.jpg",
+    "shows": "Self-test of threads and the scheduler",
+    "captured": "2026-12-29T17:23:47+00:00",
+    "commit": "32f4aff26ce1f378ec8c5a0c911fb8fc1bbf23c9",
+    "build": {
+      "kernel_sha256": "ab997026d87f687f58e0364eddfcac18b0ab9171f031bfb1a749f85b20ebe9bf",
+      "configuration": "release"
+    },
+    "architecture": "x86-64",
+    "environment": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "hardware": "emulated",
+    "verification": "captured from the running system by tools/ynot.py snapshot",
+    "original": "docs/SNAPSHOTS/M03_THREADS/screen.png",
+    "original_sha256": "50b4a878422d909e2464f956192991ec698fcbd6890cf574544c10b63a7aaac0",
+    "sha256": "a096d027650320ed0fce6bef2c66b574d84ec5f8d19553897e24c948fffc4200"
+  },
+  {
+    "file": "processes/ynot-os-isolated-programs.jpg",
+    "shows": "Two isolated programs exchange messages",
+    "captured": "2026-12-29T18:40:07+00:00",
+    "commit": "0e4a1648c8724b610a368d394b3c60991b0765c5",
+    "build": {
+      "kernel_sha256": "893d2c94771fd632d1919abaa67fa22c1743f1def7e8f12266be0c192fd3a126",
+      "configuration": "release"
+    },
+    "architecture": "x86-64",
+    "environment": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "hardware": "emulated",
+    "verification": "captured from the running system by tools/ynot.py snapshot",
+    "original": "docs/SNAPSHOTS/M03_PROCESSES/screen.png",
+    "original_sha256": "194a3f076336a2026d3140e66a428d991315ac9f1145af2e08b01ddc87ba581d",
+    "sha256": "ec72b2a39abb1db6a8afc881b6f6304e6a02db9a5f64ec7d4eca9f8b1cf79542"
+  },
+  {
+    "file": "processes/ynot-os-loaded-program.jpg",
+    "shows": "A program loaded from the system volume",
+    "captured": "2026-12-30T04:22:42+00:00",
+    "commit": "506ed9cc1136f835f8ef534a7247700981ddb78f",
+    "build": {
+      "kernel_sha256": "a89e9d5933abd097d42b42d8cdb23230ed662acca92c6c8a5fbc801c6ed42b7f",
+      "configuration": "release"
+    },
+    "architecture": "x86-64",
+    "environment": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "hardware": "emulated",
+    "verification": "captured from the running system by tools/ynot.py snapshot",
+    "original": "docs/SNAPSHOTS/M04_PROGRAMS/screen.png",
+    "original_sha256": "6c273c2d71a2141a91b7a45641a692d0c88c38ef959e3834d7782b250eeea2ee",
+    "sha256": "5811efc0f76a0bc29d5d8644ca05403b7292947441a28244cb26bd5eee7af2a7"
+  },
+  {
+    "file": "drivers/ynot-os-device-discovery.jpg",
+    "shows": "ACPI tables and PCI devices",
+    "captured": "2026-12-29T19:15:52+00:00",
+    "commit": "8dcbb51c40132c1c4a05df8c3b3f5542f5df7dca",
+    "build": {
+      "kernel_sha256": "4335262ac5a40a5f755f6a9f55c8a6445bb6c20f77d93817141fbadb867584e5",
+      "configuration": "release"
+    },
+    "architecture": "x86-64",
+    "environment": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "hardware": "emulated",
+    "verification": "captured from the running system by tools/ynot.py snapshot",
+    "original": "docs/SNAPSHOTS/M04_DEVICES/screen.png",
+    "original_sha256": "dee0378143a3527da98d8026d479abcd0f32e6c80fadb616a7c7961438c20549",
+    "sha256": "1fa735a554c6c44df40633813ab0a914c38ea8c32fddde8b51f31d3fcbd4ac29"
+  },
+  {
+    "file": "drivers/ynot-os-keyboard-and-disk.jpg",
+    "shows": "The keyboard and disk drivers start",
+    "captured": "2026-12-29T20:24:24+00:00",
+    "commit": "ca874a4d0173fdc9be1d675e653bf004ac2cf2ae",
+    "build": {
+      "kernel_sha256": "e8c32dcda783dfcddd3225529ae7fe40870cf8b0231315860eb75e41d9dc1ae5",
+      "configuration": "release"
+    },
+    "architecture": "x86-64",
+    "environment": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "hardware": "emulated",
+    "verification": "captured from the running system by tools/ynot.py snapshot",
+    "original": "docs/SNAPSHOTS/M04_DRIVERS/screen.png",
+    "original_sha256": "ce948ed6d038939d359a47341a600f7538d3aa78ccb59c8da785af3f72763fee",
+    "sha256": "6f60f6b9dd10fa97de61375746d9bbad936096f979374268c089e2a4bd229abb"
+  },
+  {
+    "file": "filesystem/ynot-os-file-service.jpg",
+    "shows": "Files read from the system volume",
+    "captured": "2026-12-30T03:39:22+00:00",
+    "commit": "2260d94f7972c71206d9a8aa1bf6cd5f295eae0d",
+    "build": {
+      "kernel_sha256": "520cbe2efdc39c9fa8b0c929c747069870c332c157925854cd55f072f0ba2d68",
+      "configuration": "release"
+    },
+    "architecture": "x86-64",
+    "environment": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "hardware": "emulated",
+    "verification": "captured from the running system by tools/ynot.py snapshot",
+    "original": "docs/SNAPSHOTS/M04_FILES/screen.png",
+    "original_sha256": "858e694d54304eb0d5ed1085dd271efbe0621f77000b900a51abadb522d0e1b0",
+    "sha256": "330c7251f7f21e9e44a0bacb30bd0fd14223933b74a525d8a1730a78d2bc5f62"
+  },
+  {
+    "file": "console/ynot-os-console-session.jpg",
+    "shows": "A session at the text console",
+    "captured": "2026-12-30T09:12:29+00:00",
+    "commit": "dee22e0bcef8e461938ba6d440563909de07f905",
+    "build": {
+      "kernel_sha256": "2decb1602ff6657918e5a4b365c4cdd37015ace687e9d8059cb5d57f2bfa59f2",
+      "configuration": "release"
+    },
+    "architecture": "x86-64",
+    "environment": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "hardware": "emulated",
+    "verification": "captured from the running system by tools/ynot.py snapshot",
+    "original": "docs/SNAPSHOTS/M04_CONSOLE/screen.png",
+    "original_sha256": "c9dab05bceb5a0c8038a4ba30c06454c1b1aca85c116da1c9ec6eaefd74d8dcc",
+    "sha256": "4fefa87880bb88ba8c14d3c5ab59ecb15c6d22af758a936ce17e6781a08411cd"
+  },
+  {
+    "file": "networking/ynot-os-network-and-ping.jpg",
+    "shows": "An address from DHCP, and ping",
+    "captured": "2026-12-30T11:05:56+00:00",
+    "commit": "1da36ce96af735ec36a1858b841b8a58bfed9dcd",
+    "build": {
+      "kernel_sha256": "75bb6a54c0139b44783e7bf4b397dcfc91c72665b58585d3be1eed08e9c4ef43",
+      "configuration": "release"
+    },
+    "architecture": "x86-64",
+    "environment": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "hardware": "emulated",
+    "verification": "captured from the running system by tools/ynot.py snapshot",
+    "original": "docs/SNAPSHOTS/M04_NETWORK/screen.png",
+    "original_sha256": "e6db661893b6ed5ea87bf22799213ef549e1c2195d65c10e79a3ade58591aa04",
+    "sha256": "1aa8711dbc789d66d439a28f37fe60b4a8c75442e89f5bc3662a2bcc259be4d4"
+  },
+  {
+    "file": "graphics/ynot-os-first-picture.jpg",
+    "shows": "A program draws the Mandelbrot set",
+    "captured": "2026-12-31T01:13:40+00:00",
+    "commit": "a8f61e4257ca98a81431e724bcd011b6be782b4a",
+    "build": {
+      "kernel_sha256": "dce4d93d6d30d7dae83f8891263eaf0b6ad67a639e3108cafb308bff264927ac",
+      "configuration": "release"
+    },
+    "architecture": "x86-64",
+    "environment": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "hardware": "emulated",
+    "verification": "captured from the running system by tools/ynot.py snapshot",
+    "original": "docs/SNAPSHOTS/M05_DISPLAY/screen.png",
+    "original_sha256": "9f112d57510c9db41161f4a4aaaa553347cbcf16f89bbd9e8c48e74c34ebe1fe",
+    "sha256": "361650fd15a77d4d5b9b82222836203ef17fde92bc96186e695f4fefdbed8822"
+  },
+  {
+    "file": "graphics/ynot-os-mouse-and-paint.jpg",
+    "shows": "Painting with the mouse",
+    "captured": "2026-12-31T05:35:48+00:00",
+    "commit": "306be9331658a6bb26c6379006ae29639ae52b71",
+    "build": {
+      "kernel_sha256": "b8a5b3814fd11600d6b10bdacf503c10e6935cd239bf353ab5ba25e012d1b865",
+      "configuration": "release"
+    },
+    "architecture": "x86-64",
+    "environment": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "hardware": "emulated",
+    "verification": "captured from the running system by tools/ynot.py snapshot",
+    "original": "docs/SNAPSHOTS/M05_MOUSE/screen.png",
+    "original_sha256": "d1749668f49e2407c5f9c22688d6da6775943c78fdcbf0ff8569f09d110f3246",
+    "sha256": "59572bc9c6d9b41f999aa76606c5d2dc1a5ed8bc6ca162362574aa159fd2d456"
+  },
+  {
+    "file": "graphics/ynot-os-windows.jpg",
+    "shows": "Three programs in windows",
+    "captured": "2027-01-01T15:19:08+00:00",
+    "commit": "df0befbb0b2ab4f0092d9cdffcf908cdcb4285e6",
+    "build": {
+      "kernel_sha256": "312b5f5860fc9e2c47a5538a9f62b3d93217c97118266147e0bb78f2ed71ebe9",
+      "configuration": "release"
+    },
+    "architecture": "x86-64",
+    "environment": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "hardware": "emulated",
+    "verification": "captured from the running system by tools/ynot.py snapshot",
+    "original": "docs/SNAPSHOTS/M05_WINDOWS/screen.png",
+    "original_sha256": "e6d9bcf693db70417462cea3fb8d0b3697d8ffed037db225b8a206b23269b783",
+    "sha256": "44db366765e36382b30538c390e9a9028dd294b4a93cfa6acaf39e0c54e7d069"
+  },
+  {
+    "file": "kernel/ynot-os-crash-report.jpg",
+    "shows": "The crash report after a deliberate read of address zero in the kernel",
+    "captured": "2027-01-01T15:30:38+00:00",
+    "commit": "c0c47bbd15e53c4f2e24e822294ee43346cb5db2",
+    "build": {
+      "kernel_sha256": "9387b08cf4bafbfe55229c9eb8ef0bd3e3ba52286a57ef7977ac6d488094bb71",
+      "configuration": "release, with fault injection: fault=null-read"
+    },
+    "architecture": "x86-64",
+    "environment": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "hardware": "emulated",
+    "verification": "captured from the running system by tools/ynot.py snapshot",
+    "original": "docs/SNAPSHOTS/M05_CRASH_REPORT/screen.png",
+    "original_sha256": "5af02f79c2809ba9ea03649ae654004ceaf4e9b60433dec911d52511d754bd31",
+    "sha256": "cca483bc502936e5e955f254e60e11084d8062d50efdb236d40c5b4b70e69823"
+  },
+  {
+    "file": "security/ynot-os-isolation-test.jpg",
+    "shows": "The end of the test in which hostile programs attack the kernel",
+    "captured": "2027-01-01T15:26:38+00:00",
+    "commit": "cd7e57ec8b980ec91d67503db4bdef297421e425",
+    "build": {
+      "kernel_sha256": "312b5f5860fc9e2c47a5538a9f62b3d93217c97118266147e0bb78f2ed71ebe9",
+      "configuration": "release kernel, with hostile test programs"
+    },
+    "architecture": "x86-64",
+    "environment": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "hardware": "emulated",
+    "verification": "captured from the running system by tools/ynot.py snapshot",
+    "original": "docs/SNAPSHOTS/M05_ISOLATION_TEST/screen.png",
+    "original_sha256": "1507df8898c81c020f6561db9340460a0c876603ae5f216f490cd60f24050e98",
+    "sha256": "2cd8d5c26e5a4fd78e2dd8c55b039373accad0e3dd461955fb503330505b24fc"
+  }
+]
