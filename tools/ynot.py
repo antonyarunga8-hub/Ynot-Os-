@@ -948,7 +948,8 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
     # The other side is QEMU's, so both agree on the protocols.
     case("using the network at the console", kernel, "exit=qemu", EXIT_SUCCESS, HEALTHY,
          devices=NETWORK_CARD,
-         steps=(("serial:network: address 10.0.2.15/24", "network\n"),
+         steps=(("serial:network: address 10.0.2.15/24", ""),
+                ("serial:console: ready", "network\n"),
                 ("address    10.0.2.15/24\ngateway    10.0.2.2\nhardware   52:54:00:12:34:56\n> _",
                  "ping 10.0.2.2\n"),
                 (re.compile(r"(10\.0\.2\.2 replied [^\n]* ms\n){3}> _"), "ping 10.0.2.77\n"),
