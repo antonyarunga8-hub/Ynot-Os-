@@ -351,6 +351,8 @@ def free_port() -> int:
 
 STOP, NMI, FREEZE = "<stop>", "<nmi>", "<freeze>"
 UNFINISHED = "--- never seen"
+# All of it, because a slow computer shows the first line long before the last.
+CRASH_REPORT = re.compile(r"\n\[error\] cpu: FATAL EXCEPTION 2[\s\S]*system halted")
 KEY_NAMES = {" ": "spc", "\n": "ret", "\b": "backspace", "/": "slash", ".": "dot",
              "-": "minus", "!": "shift-1", "\x03": "ctrl-c", "\x0E": "alt-tab"}
 
@@ -864,7 +866,7 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
          ["FATAL EXCEPTION 2", "system halted"],
          steps=(("serial:console: ready", "run primes\n"),
                 (re.compile(r"\d+ primes up to \d+"), NMI),
-                ("\n[error] cpu: FATAL EXCEPTION 2", STOP)))
+                (CRASH_REPORT, STOP)))
     for cpu in ("qemu64", "max"):
         case(f"drawing, {cpu}", kernel, "exit=qemu", EXIT_SUCCESS,
              ["[user ] init: drawing test passed", "[user ] display: ready, 1280 x 800",
@@ -916,7 +918,7 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
     case("a crash report replaces a picture", kernel, "", None,
          ["FATAL EXCEPTION 2", "system halted"],
          steps=(("serial:console: ready", "draw mandelbrot\n"), (shows_mandelbrot, NMI),
-                ("\n[error] cpu: FATAL EXCEPTION 2", STOP)))
+                (CRASH_REPORT, STOP)))
     case("console without a keyboard or a mouse", kernel, "", None,
          ["keyboard: not available", "mouse: not available", "[user ] display: there is no keyboard",
           "console: ready"], machine="q35,i8042=off",
@@ -949,7 +951,8 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
     case("using the network at the console", kernel, "exit=qemu", EXIT_SUCCESS, HEALTHY,
          devices=NETWORK_CARD,
          steps=(("serial:network: address 10.0.2.15/24", ""),
-                ("serial:console: ready", "network\n"),
+                # Either can be first.
+                ("for the commands.\n> _", "network\n"),
                 ("address    10.0.2.15/24\ngateway    10.0.2.2\nhardware   52:54:00:12:34:56\n> _",
                  "ping 10.0.2.2\n"),
                 (re.compile(r"(10\.0\.2\.2 replied [^\n]* ms\n){3}> _"), "ping 10.0.2.77\n"),
@@ -1117,7 +1120,8 @@ def snapshot(folder: Path) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     picture = folder.resolve() / "screen.png"
     picture.unlink(missing_ok=True)
-    steps = (("serial:network: address", ""), ("serial:console: ready", "help\n"), ("Ctrl+C             stop", "list\n"),
+    steps = (("serial:network: address", ""), ("for the commands.\n> _", "help\n"),
+             ("Ctrl+C             stop", "list\n"),
              ("83 bytes\n> _", "show welcome.txt\n"), ("Welcome to Ynot OS.", "network\n"),
              ("hardware ", "ping 10.0.2.2\n"),
              (re.compile(r"(10\.0\.2\.2 replied [^\n]*\n){3}> _"), "run primes\n"),
