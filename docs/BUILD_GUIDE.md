@@ -30,11 +30,13 @@ sudo apt-get install qemu-system-x86 ovmf
 |---|---|
 | `python tools/ynot.py build` | `build/ynot-os-x86_64.img`, a bootable GPT disk image, and `build/ynot-system.vol`, a volume with the files under `system/` and the programs |
 | `python tools/ynot.py run` | Builds and boots both in a QEMU window, with the kernel log in the terminal. The system gets a private address behind QEMU, and can reach other machines through your computer, as any program on it can |
-| `python tools/ynot.py check` | Formatting, lints and unit tests |
+| `python tools/ynot.py check` | Formatting, lints, unit tests, images and the links in documents |
 | `python tools/ynot.py boot-test` | Boot and fault-injection tests, with logs in `build/boot-tests/` |
 | `python tools/ynot.py boot-test --only TEXT` | Only the boot tests whose name contains `TEXT` |
 | `python tools/ynot.py repro` | Builds twice in different directories and compares the results |
-| `python tools/ynot.py snapshot FOLDER` | Types a session at the console and captures a real screenshot, the serial log and metadata |
+| `python tools/ynot.py snapshot FOLDER` | Types a session at the console and captures a real screenshot, the serial log and metadata. `--scene crash` or `--scene isolation` shows a crash report or hostile programs instead |
+| `python tools/brand.py` | Draws every logo file again |
+| `python tools/assets.py archive` | Makes the JPEG copies of the screenshots. Windows only |
 | `python tools/ynot.py ci` | `check`, `repro` and `boot-test` |
 
 Use the tool rather than plain `cargo build`. The loader, the kernel and programs are separate builds, and a `RUSTFLAGS` variable in your environment would replace the kernel's linker settings.

@@ -40,6 +40,10 @@
 - A sample program that uses the mouse, `paint`.
 - Windows with frames, titles and a cross, which the display service draws. The one in front gets the keys.
 - The console has a window, runs several programs at once, and has `programs` and `stop`.
+- A logo family that `tools/brand.py` draws, with guidelines.
+- Diagrams of the current and the proposed architecture, and documents about the API, applications, accessibility, other processors and releases.
+- An archive of screenshots with their sources, and a check of images and links.
+- Issue and pull request templates.
 - Architecture documentation and decision records 0001 to 0020.
 
 ### Changed

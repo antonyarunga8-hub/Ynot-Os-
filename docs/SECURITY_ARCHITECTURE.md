@@ -1,5 +1,7 @@
 # Security architecture
 
+**State: isolation is implemented**, and tested in QEMU. Everything about keys, identity and updates is planned. See also the [diagram](DIAGRAMS/CURRENT.md#6-security-and-privilege).
+
 ## What is enforced today
 
 Each of these is proved by a boot test that attempts the violation and checks that the processor stops it.

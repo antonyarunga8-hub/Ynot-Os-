@@ -1,5 +1,7 @@
 # Kernel design
 
+**State: implemented**, and tested in QEMU, unless it says otherwise. See also the [diagrams](DIAGRAMS/CURRENT.md#2-kernel-subsystems).
+
 ## Virtual address space (x86-64, four-level paging)
 
 | Range | Use | Permissions |

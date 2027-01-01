@@ -4,6 +4,7 @@ Tests run the actual operating system. Compiling is not evidence that something 
 
 | Level | What it covers | Where |
 |---|---|---|
+| Documents | Links and headings in every document; that each image is whole, and not there twice; that logo files match their drawing; and that each picture in the archive matches its original | `tools/assets.py` |
 | Unit | Portable logic, on the host | `abi`, `boot/protocol`, `boot/elf`, `kernel/core`, `kernel/arch/x86_64/paging`, `text`, `user/console`, `user/display`, `user/fs`, `user/net` |
 | Randomised | Corrupted kernel headers, program archives and ACPI tables; network frames; every pair of keyboard bytes; a volume with each of its bytes changed in turn; the frame allocator, page tables, heap and scheduling policy under random use | Same crates |
 | Boot | The release kernel, repeated, with minimal and full CPU features, both APIC modes, RAM above 4 GiB, an older chipset, and devices behind a PCI bridge | `tools/ynot.py boot-test` |

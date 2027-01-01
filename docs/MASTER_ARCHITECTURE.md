@@ -1,6 +1,6 @@
 # Master architecture
 
-Only the lower layers exist today. The right-hand column is the honest state of each one.
+Only the lower layers exist today. The right-hand column is the honest state of each one. Diagrams show the [current](DIAGRAMS/CURRENT.md) and the [proposed](DIAGRAMS/PROPOSED.md) architecture.
 
 | Layer | Responsibility | State |
 |---|---|---|

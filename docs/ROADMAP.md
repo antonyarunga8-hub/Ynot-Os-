@@ -1,5 +1,7 @@
 # Roadmap
 
+States: **merged** work is on `main` and tested, **started** is in progress, and **not started** is planned. What the later milestones might look like is drawn in the [proposed architecture](DIAGRAMS/PROPOSED.md).
+
 A milestone is complete only when it meets the [definition of done](../CONTRIBUTING.md#definition-of-done). There are no dates here, because we have no basis for honest ones yet.
 
 | Milestone | Exit gate | State |
@@ -27,6 +29,6 @@ Before the first test on physical hardware, the direct map must stop covering de
 
 | Decision | State |
 |---|---|
-| Final name, trademark and domain | "Ynot OS" is a working name |
+| Final name, trademark and domain | "Ynot OS" is a working name. It was kept in January 2027, when a logo was added. No search has been done |
 | Licence | All rights reserved until an IP review ([ADR 0005](DECISIONS/0005-licence-holding-position.md)) |
 | Community and commercial editions | Recommended in the blueprint, not decided |
