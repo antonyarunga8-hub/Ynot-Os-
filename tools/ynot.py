@@ -1137,7 +1137,8 @@ def snapshot(folder: Path, scene: str) -> None:
         details |= {"configuration": "release, with fault injection: fault=null-read",
                     "kernel_sha256": hashlib.sha256(faulty).hexdigest()}
         data = make_image(binaries.loader, faulty, binaries.archive(), "fault=null-read")
-        steps = (("system halted", STOP),)
+        # The fault waits until the console has ended.
+        steps = (("serial:console: ready", "exit\n"), ("system halted", STOP))
     elif scene == "isolation":
         archive = binaries.test_archive()
         details |= {"configuration": "release kernel, with hostile test programs",
