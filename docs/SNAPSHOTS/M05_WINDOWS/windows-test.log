@@ -1,0 +1,61 @@
+BdsDxe: failed to load Boot0002 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x2,0x0): Not Found
+BdsDxe: loading Boot0003 "UEFI QEMU HARDDISK QM00001 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x0,0xFFFF,0x0)
+BdsDxe: starting Boot0003 "UEFI QEMU HARDDISK QM00001 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x0,0xFFFF,0x0)
+
+ynot-loader 0.1.0
+ynot-loader: kernel 281496 bytes, entry 0xffffffff80000000
+[info ] boot: Ynot OS kernel 0.1.0 (x86-64)
+[info ] boot: command line: 'exit=qemu'
+[info ] cpu: AuthenticAMD "QEMU TCG CPU version 2.5+" family 6 model 6 stepping 3 (virtual machine)
+[info ] cpu: breakpoint at 0xffffffff800072d1, resuming
+[info ] cpu: exception handling self-test passed
+[info ] cpu: protections: write-protect on, smep on, smap on, umip on
+[info ] memory: lower half unmapped
+[info ] memory:   254816 KiB usable in 10 region(s)
+[info ] memory:      972 KiB loader+kernel in 2 region(s)
+[info ] memory:       72 KiB acpi-reclaimable in 1 region(s)
+[info ] memory:     2036 KiB acpi-nvs in 5 region(s)
+[info ] memory:     3352 KiB firmware-runtime in 4 region(s)
+[info ] memory: kernel image 336 KiB at physical 0xdc8d000
+[info ] memory: frame allocator manages 63540 frames of 4 KiB
+[info ] memory: highest usable address 0xfef4000
+[info ] memory: frame self-test passed (257 frames)
+[info ] memory: page tables relocated, kernel image removed from the direct map
+[info ] memory: page-table self-test passed
+[info ] memory: heap self-test passed (1040 KiB mapped)
+[info ] memory: reclaimed 636 KiB from the loader
+[info ] timer: x2APIC timer at 100 Hz (626656 counts per tick)
+[info ] timer: interrupt self-test passed (10 ticks)
+[info ] thread: scheduler self-test passed
+[info ] acpi: 6 tables, 0 rejected
+[info ] acpi: 1 processor(s), of which 1 is used; 1 I/O APIC(s), 5 rerouted interrupts
+[info ] pci: 6 device functions
+[info ] pci: 00:00.0 8086:29c0 host bridge
+[info ] pci: 00:01.0 1234:1111 display
+[info ] pci: 00:02.0 1af4:1001 storage
+[info ] pci: 00:1f.0 8086:2918 ISA bridge
+[info ] pci: 00:1f.2 8086:2922 SATA storage
+[info ] pci: 00:1f.3 8086:2930 SMBus controller
+[info ] keyboard: ready
+[info ] mouse: ready
+[info ] disk: virtio, 235 KiB, read-only
+[info ] network: no supported device
+[info ] video: framebuffer 1280x800 at 0x80000000
+[info ] process: program 'display', 44480 bytes
+[info ] process: program 'init', 47624 bytes
+[user ] display: ready, 1280 x 800
+[user ] init: windows: look at all of it
+[user ] init: windows: look at both
+[user ] init: windows: switch
+[user ] init: windows: look at red
+[user ] init: windows: click on green
+[user ] init: windows: move green
+[user ] init: windows: look at the corner
+[user ] init: windows: type
+[user ] init: windows: nearly close red
+[user ] init: windows: close red
+[user ] init: windows: look at the rest
+[user ] init: window test passed
+[info ] process: init finished
+[info ] memory: 63397 of 63699 frames free
+[info ] boot: boot sequence complete
