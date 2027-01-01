@@ -23,6 +23,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
+import assets
 from image import build_archive, build_image, build_volume
 from peer import Peer
 
@@ -1107,15 +1108,13 @@ def write_name(monitor: "Monitor") -> None:
     mouse(*actions)(monitor)
 
 
-def snapshot(folder: Path) -> None:
-    """Boots the release image and captures its real screen and serial log."""
+def snapshot(folder: Path, scene: str) -> None:
+    """Boots the system and captures its real screen and serial log. Only the
+    session shows the image that is released."""
     image, binaries = release_image()
     # Taken before the evidence itself makes the working tree look modified.
     details = {**build_identity(binaries), "cpu": "max", "memory": "256M",
                "devices": "virtio disk with the system volume, virtio network card"}
-    folder.mkdir(parents=True, exist_ok=True)
-    picture = folder.resolve() / "screen.png"
-    picture.unlink(missing_ok=True)
     steps = (("serial:network: address", ""), ("serial:console: ready", "help\n"), ("Ctrl+C             stop", "list\n"),
              ("83 bytes\n> _", "show welcome.txt\n"), ("Welcome to Ynot OS.", "network\n"),
              ("hardware ", "ping 10.0.2.2\n"),
@@ -1131,10 +1130,27 @@ def snapshot(folder: Path) -> None:
              (title_is(636, 370, "paint"), write_name),
              # Where the last stroke ends, and the end of its color.
              (shows_pointer(638 + 540, 398 + 280, (1136, 518, 1141, 668, BLUE_PAINT)), STOP))
-    _, log = boot(image.read_bytes(), "max", "256M", disk=system_volume(binaries), steps=steps,
+    data = image.read_bytes()
+    if scene == "crash":
+        # A real fault, which only this kernel can be asked for.
+        faulty = build_kernel(ROOT / "target" / "fault-injection", faults=True)
+        details |= {"configuration": "release, with fault injection: fault=null-read",
+                    "kernel_sha256": hashlib.sha256(faulty).hexdigest()}
+        data = make_image(binaries.loader, faulty, binaries.archive(), "fault=null-read")
+        steps = (("system halted", STOP),)
+    elif scene == "isolation":
+        archive = binaries.test_archive()
+        details |= {"configuration": "release kernel, with hostile test programs",
+                    "programs_sha256": hashlib.sha256(archive).hexdigest()}
+        data = make_image(binaries.loader, binaries.kernel, archive, "")
+        steps = (("serial:init finished", STOP),)
+    folder.mkdir(parents=True, exist_ok=True)
+    picture = folder.resolve() / "screen.png"
+    picture.unlink(missing_ok=True)
+    _, log = boot(data, "max", "256M", disk=system_volume(binaries), steps=steps,
                   capture=picture, devices=NETWORK_CARD)
     if not picture.exists():
-        raise ToolError("the console session did not finish:\n" + log)
+        raise ToolError("the scene did not finish:\n" + log)
     log, _, _ = log.partition("--- screen ---")
     (folder / "serial.log").write_text(log[log.index("ynot-loader"):], encoding="utf-8",
                                        newline="\n")
@@ -1156,6 +1172,8 @@ def check() -> None:
     run_cargo("clippy", "--locked", "-p", "ynot-programs", "-p", "ynot-user", "--target",
               KERNEL_TARGET, *strict)
     run_cargo("test", "--locked")
+    print("$ tools/assets.py check", flush=True)
+    assets.check()
 
 
 def reproducible() -> Binaries:
@@ -1189,6 +1207,9 @@ def main() -> None:
     tests.add_argument("--only", default="", help="run only tests whose name contains this text")
     capture = commands.add_parser("snapshot", help="capture a real screenshot and serial log")
     capture.add_argument("folder", type=Path)
+    capture.add_argument("--scene", choices=("session", "crash", "isolation"), default="session",
+                         help="what to show: windows and the console, a kernel crash report, or "
+                              "hostile programs (default session)")
     commands.add_parser("repro", help="verify that builds are reproducible")
     commands.add_parser("ci", help="check, repro and boot-test")
     args = parser.parse_args()
@@ -1205,7 +1226,7 @@ def main() -> None:
     elif args.command == "boot-test":
         boot_tests(args.repeat, args.only)
     elif args.command == "snapshot":
-        snapshot(args.folder)
+        snapshot(args.folder, args.scene)
     elif args.command == "repro":
         reproducible()
     elif args.command == "ci":
