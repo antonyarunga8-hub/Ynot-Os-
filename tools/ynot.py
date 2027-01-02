@@ -913,7 +913,8 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
                                (728, 439, 771, 444, INK)), "\x0E"),
                 # Closed with its cross, which is behind the console now.
                 ("\nstarted paint, 'stop paint' ends it\n> _", "\x0E"),
-                (title_is(346, 213, "paint"), mouse((258, -364), "left", "-left")),
+                # The pointer then leaves the console, whose text it would cover.
+                (title_is(346, 213, "paint"), mouse((258, -364), "left", "-left", (220, 0))),
                 ("\npaint ended\n> _", "run paint\n"),
                 ("so use 'draw paint'\npaint ended\n> _", "exit\n")))
     case("a crash report replaces a picture", kernel, "", None,
