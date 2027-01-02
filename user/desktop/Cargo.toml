@@ -1,0 +1,13 @@
+[package]
+name = "ynot-desktop"
+description = "Look and mouse logic of the Ynot OS desktop, testable on the host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+ynot-abi.workspace = true
+
+[lints]
+workspace = true

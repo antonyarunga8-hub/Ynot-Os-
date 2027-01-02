@@ -40,10 +40,21 @@ fn request(
 
 /// Asks for a new channel with the right to one window with this title.
 pub fn connect(service: Handle, title: &str, can_close: bool) -> Result<Handle, DisplayError> {
-    let connect = Connect {
-        title: title.as_bytes(),
-        can_close,
-    };
+    connect_as(
+        service,
+        Connect::Window {
+            title: title.as_bytes(),
+            can_close,
+        },
+    )
+}
+
+/// Asks for a new channel with the right to what is behind the windows.
+pub fn connect_background(service: Handle) -> Result<Handle, DisplayError> {
+    connect_as(service, Connect::Background)
+}
+
+fn connect_as(service: Handle, connect: Connect) -> Result<Handle, DisplayError> {
     let (_, _, given) = ask(service, connect.encode(&mut [0; 2 + MAX_NAME]), None)?;
     given.ok_or(DisplayError::NoAnswer)
 }

@@ -10,7 +10,10 @@ use ynot_user::abi::MAX_NAME;
 use ynot_user::abi::devices::buttons::LEFT;
 use ynot_user::abi::devices::init;
 use ynot_user::abi::display::{DisplayError, Event, PointerEvent, Rect};
-use ynot_user::display::{Events, Picture, connect, hide, screen_size};
+use ynot_user::display::{
+    Events, Picture, connect, connect_background, give_picture, hide, screen_size,
+};
+use ynot_user::memory;
 use ynot_user::{Handle, close, print, receive, send, wait};
 
 ynot_user::program!(main);
@@ -18,6 +21,7 @@ ynot_user::program!(main);
 const RED: u32 = 0xFF_00_00;
 const GREEN: u32 = 0x00_FF_00;
 const BLUE: u32 = 0x00_00_FF;
+const BACKGROUND_COLOR: u32 = 0x40_40_40;
 const SMALL: (u32, u32) = (200, 100);
 
 type Outcome<T = ()> = Result<T, &'static str>;
@@ -163,6 +167,7 @@ fn run(launcher: Handle) -> Outcome {
     green.expect_keys(b"e")?;
 
     check_focus(service, &green)?;
+    let background = check_background(service, &green)?;
 
     // Pressed on the cross and let go somewhere else, then really clicked.
     print!("windows: nearly close red");
@@ -179,11 +184,73 @@ fn run(launcher: Handle) -> Outcome {
     green.expect_after_pointer(Event::Focus(true))?;
     green.expect_keys(b"g")?;
 
-    for handle in [red.display, green.display, service] {
+    // Only the background is left.
+    hide(green.display).map_err(|_| "not hidden")?;
+    green.expect(Event::Focus(false))?;
+    print!("windows: look at the background");
+    wait_for(&background, pointer(LEFT, 1279, 0))?;
+    background.expect(pointer(0, 1279, 0))?;
+    close(background.display).map_err(|_| "not closed")?;
+    drop(background.picture);
+    // Another program can have it, once the service has noticed. It has if it
+    // answers something that was asked later.
+    screen_size(green.display).map_err(|_| "no answer")?;
+    let again = connect_background(service).map_err(|_| "no new background")?;
+
+    for handle in [red.display, green.display, again, service] {
         close(handle).map_err(|_| "not closed")?;
     }
     drop((red.picture, green.picture));
     check(wait(process) == Ok(Exited(0)), "the service did not end")
+}
+
+fn pointer(buttons: u8, x: i32, y: i32) -> Event {
+    Event::Pointer(PointerEvent {
+        present: true,
+        buttons,
+        x,
+        y,
+    })
+}
+
+/// There is one, as large as the screen, and it never gets in the way.
+fn check_background(service: Handle, green: &Window) -> Outcome<Window> {
+    let display = connect_background(service).map_err(|_| "no background")?;
+    let second = connect_background(service);
+    check(second == Err(DisplayError::TooMany), "two backgrounds")?;
+    let size = screen_size(display);
+    check(size == Ok((1280, 800)), "the wrong size of the background")?;
+    for size in [(1279, 800), (1280, 799), (100, 100)] {
+        let refused = Picture::new(display, size.0, size.1).err();
+        check(refused == Some(DisplayError::BadRequest), "a small one")?;
+    }
+    let (small, _) = memory::create(1000).map_err(|_| "no memory")?;
+    let refused = give_picture(display, small, 1280, 800);
+    check(
+        refused == Err(DisplayError::BadRequest),
+        "memory that is too small",
+    )?;
+    close(small).map_err(|_| "not closed")?;
+    let events = Events::new(display).map_err(|_| "no events")?;
+    let picture = draw(display, (1280, 800), BACKGROUND_COLOR)?;
+    picture.fill(Rect::of_size(1280, 10), RED);
+    picture.show_all().map_err(|_| "not shown")?;
+    let background = Window {
+        display,
+        events,
+        picture,
+    };
+    // Green is still in front and hears the keys. A click there changes nothing.
+    print!("windows: look behind them");
+    green.expect_keys(b"h")?;
+    print!("windows: click on the background");
+    wait_for(&background, pointer(LEFT, 100, 100))?;
+    background.expect(pointer(0, 100, 100))?;
+    // On its way there it crossed green, without a button.
+    wait_for(green, Event::Pointer(PointerEvent::default()))?;
+    print!("windows: type again");
+    green.expect_keys(b"i")?;
+    Ok(background)
 }
 
 fn wait_for(window: &Window, expected: Event) -> Outcome {

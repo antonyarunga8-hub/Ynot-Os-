@@ -1,6 +1,7 @@
 //! The first program. It starts the file service, shows what is on the system
 //! volume, loads a program from there and checks that they can talk. Then it
-//! starts the network and display services and the console, and ends when the console does.
+//! starts the network and display services, the desktop and the console, and ends when
+//! the console does.
 #![no_std]
 #![no_main]
 
@@ -8,10 +9,16 @@ use core::ptr::addr_of_mut;
 use ynot_user::abi::devices::init;
 use ynot_user::abi::files::{FileError, Kind, MAX_FILE_NAME};
 use ynot_user::abi::{Error, ExitStatus};
+use ynot_user::display::connect_background;
 use ynot_user::files::{entry, load_program, mount, open, read_start};
-use ynot_user::{Handle, Line, channel, close, print, receive, send, send_handle, start, wait};
+use ynot_user::{
+    Handle, Line, channel, close, poll_for, print, receive, send, send_handle, start, stop, wait,
+};
 
 ynot_user::program!(main);
+
+/// How long the desktop has to end, in milliseconds.
+const PATIENCE: u64 = 10_000;
 
 const MESSAGES: [&str; 3] = ["hello", "", "from another address space"];
 
@@ -44,7 +51,20 @@ fn run(launcher: Handle) -> Result<bool, Error> {
             let (network, first) = start_service(launcher, root, "network", &[init::NETWORK])?;
             let (display, second) = start_service(launcher, root, "display", &[init::DISPLAY])?;
             let keyboard = share_input(display)?;
-            run_console(launcher, root, [keyboard, network, display])?;
+            let (desktop, third) = start_desktop(launcher, root, display)?;
+            run_console(launcher, root, [keyboard, network, display, desktop])?;
+            if let Some(desktop) = third {
+                // Its channel to the console has closed, so it ends by itself. If
+                // not, it must not keep the session open.
+                if poll_for(&[desktop], PATIENCE)? == 0 {
+                    print!("the desktop does not end, so it is stopped");
+                    stop(desktop)?;
+                }
+                let status = wait(desktop)?;
+                if status != ExitStatus::Exited(0) {
+                    print!("the desktop ended: {status:?}");
+                }
+            }
             for service in [first, second].into_iter().flatten() {
                 good &= wait(service)? == ExitStatus::Exited(0);
             }
@@ -145,9 +165,53 @@ fn share_input(display: Handle) -> Result<Handle, Error> {
     Ok(closed)
 }
 
+/// Starts the desktop, if there is a screen for it. The console works without it.
+/// Returns what to give to the console, which is a closed channel if there is no
+/// desktop, and the process.
+fn start_desktop(
+    launcher: Handle,
+    root: Handle,
+    display: Handle,
+) -> Result<(Handle, Option<Handle>), Error> {
+    // SAFETY: as in `talk_to_echo`.
+    let buffer = unsafe { &mut *addr_of_mut!(PROGRAM) };
+    let (ours, theirs) = channel()?;
+    // Fails if there is no display service, which has been reported.
+    let Ok(background) = connect_background(display) else {
+        close(theirs)?;
+        return Ok((ours, None));
+    };
+    // The right to this one file, and not to the volume.
+    let list = match open(root, "desktop.txt") {
+        Ok(list) => list,
+        Err(problem) => {
+            print!("there is no list of programs: {problem:?}");
+            close(background)?;
+            close(theirs)?;
+            return Ok((ours, None));
+        }
+    };
+    let path = "programs/desktop";
+    let desktop = match load_program(launcher, root, path, "desktop", buffer, theirs) {
+        Ok(desktop) => desktop,
+        Err(problem) => {
+            print!("the desktop could not be loaded: {problem:?}");
+            [background, list, theirs].into_iter().try_for_each(close)?;
+            return Ok((ours, None));
+        }
+    };
+    for handle in [background, list] {
+        // Fails only if it has ended, which is reported later.
+        if send_handle(ours, b"", handle).is_err() {
+            close(handle)?;
+        }
+    }
+    Ok((ours, Some(desktop)))
+}
+
 /// Gives the console everything that a person at the keyboard may use, and waits
 /// for it to end.
-fn run_console(launcher: Handle, root: Handle, services: [Handle; 3]) -> Result<(), Error> {
+fn run_console(launcher: Handle, root: Handle, services: [Handle; 4]) -> Result<(), Error> {
     // SAFETY: as in `talk_to_echo`.
     let buffer = unsafe { &mut *addr_of_mut!(PROGRAM) };
     // Its own handle, because `run` closes the other one.
@@ -170,7 +234,7 @@ fn run_console(launcher: Handle, root: Handle, services: [Handle; 3]) -> Result<
             return close(theirs);
         }
     };
-    let [keyboard, network, display] = services;
+    let [keyboard, network, display, desktop] = services;
     let handles = [
         launcher,
         keyboard,
@@ -178,6 +242,7 @@ fn run_console(launcher: Handle, root: Handle, services: [Handle; 3]) -> Result<
         directory,
         network,
         display,
+        desktop,
     ];
     for handle in handles {
         // Fails only if the console has ended, which is reported below.

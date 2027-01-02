@@ -102,37 +102,49 @@ impl Rect {
 /// The longest request.
 pub const MAX_REQUEST: usize = 17;
 
-/// Asks for a new channel to the display service, with the right to one window.
+/// Asks for a new channel to the display service, with the right to one picture.
 /// Only for the channel that the service starts with. The answer carries the new
 /// channel.
 ///
-/// So a program cannot choose its own title.
+/// So a program cannot choose its own title, or make itself the background.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Connect<'a> {
-    /// Printable ASCII, and at most [`super::MAX_NAME`] characters.
-    pub title: &'a [u8],
-    /// Whether a person can close the window with the mouse.
-    pub can_close: bool,
+pub enum Connect<'a> {
+    Window {
+        /// Printable ASCII, and at most [`super::MAX_NAME`] characters.
+        title: &'a [u8],
+        /// Whether a person can close the window with the mouse.
+        can_close: bool,
+    },
+    /// Behind all windows, without a frame, and as large as the screen. Never
+    /// hears of keys. There is only one at a time.
+    Background,
 }
 
 impl<'a> Connect<'a> {
-    const KIND: u8 = 9;
+    const WINDOW: u8 = 9;
+    const BACKGROUND: u8 = 10;
 
     /// Cuts off a title that is too long.
     pub fn encode(self, buffer: &mut [u8; 2 + MAX_NAME]) -> &[u8] {
-        let length = self.title.len().min(MAX_NAME);
-        buffer[..2].copy_from_slice(&[Self::KIND, self.can_close as u8]);
-        buffer[2..2 + length].copy_from_slice(&self.title[..length]);
+        let Self::Window { title, can_close } = self else {
+            buffer[0] = Self::BACKGROUND;
+            return &buffer[..1];
+        };
+        let length = title.len().min(MAX_NAME);
+        buffer[..2].copy_from_slice(&[Self::WINDOW, can_close as u8]);
+        buffer[2..2 + length].copy_from_slice(&title[..length]);
         &buffer[..2 + length]
     }
 
     pub fn decode(message: &'a [u8]) -> Option<Self> {
-        let [Self::KIND, can_close @ 0..=1, title @ ..] = message else {
-            return None;
+        let (can_close, title) = match message {
+            [Self::BACKGROUND] => return Some(Self::Background),
+            [Self::WINDOW, can_close @ 0..=1, title @ ..] => (can_close, title),
+            _ => return None,
         };
         let is_good = (1..=MAX_NAME).contains(&title.len())
             && title.iter().all(|byte| matches!(byte, b' '..=b'~'));
-        is_good.then_some(Self {
+        is_good.then_some(Self::Window {
             title,
             can_close: *can_close == 1,
         })
@@ -144,7 +156,8 @@ impl<'a> Connect<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DisplayRequest {
     /// Answered with the width and height of the screen, or by the service with
-    /// those of the largest picture that fits into a window.
+    /// those of the largest picture that fits into a window. The background's
+    /// picture must have exactly the size that it is told.
     Size,
     /// Comes with a handle to shared memory that holds a picture of this size,
     /// which replaces the previous one. A client's appears at once. The driver's
@@ -365,23 +378,30 @@ mod tests {
 
     #[test]
     fn connections_need_a_title_that_can_be_read() {
-        let connect = Connect {
+        let connect = Connect::Window {
             title: b"a name",
             can_close: true,
         };
         let mut buffer = [0; 2 + MAX_NAME];
         assert_eq!(Connect::decode(connect.encode(&mut buffer)), Some(connect));
-        let long = Connect {
+        let long = Connect::Window {
             title: &[b'x'; 99],
             can_close: false,
         };
-        let long = Connect::decode(long.encode(&mut buffer)).unwrap();
-        assert_eq!((long.title.len(), long.can_close), (MAX_NAME, false));
+        let cut = Connect::Window {
+            title: &[b'x'; MAX_NAME],
+            can_close: false,
+        };
+        assert_eq!(Connect::decode(long.encode(&mut buffer)), Some(cut));
+        let background = Connect::Background;
+        let message = background.encode(&mut buffer);
+        assert_eq!(Connect::decode(message), Some(background));
         for bad in [
             &b"\x09\x01"[..],
             b"\x09\x02a",
             b"\x09\x00a\n",
             b"\x08\x00a",
+            b"\x0A\x00",
             b"",
         ] {
             assert_eq!(Connect::decode(bad), None);

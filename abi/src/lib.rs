@@ -105,6 +105,13 @@ pub const MAX_LOG: usize = 200;
 pub const MAX_MESSAGE: usize = 1024;
 pub const MAX_NAME: usize = 16;
 pub const MAX_POLL: usize = 64;
+
+/// Whether a program can be called this.
+pub fn is_program_name(name: &[u8]) -> bool {
+    let is_good = |byte: &u8| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-');
+    (1..=MAX_NAME).contains(&name.len()) && name.iter().all(is_good)
+}
+
 /// The largest program file that can be loaded.
 pub const MAX_PROGRAM: usize = 1 << 20;
 

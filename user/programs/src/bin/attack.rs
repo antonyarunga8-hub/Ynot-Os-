@@ -87,8 +87,9 @@ fn attack(channel: Handle, seed: u8, name: &str) -> u32 {
             "single-step" => asm!("pushfq", "or qword ptr [rsp], 0x100", "popfq", "nop"),
             "vector-registers" => asm!("xorps xmm0, xmm0", out("xmm0") _),
             "x87" => asm!("fld1", out("st(0)") _),
-            // Never stops, so everything else must run in spite of it.
-            "spin" => loop {
+            // Never stops, so everything else must run in spite of it. Also what
+            // it does in place of the desktop, whose first message is empty.
+            "spin" | "" => loop {
                 asm!("pause");
             },
             // For being stopped in every state that a program can be in.

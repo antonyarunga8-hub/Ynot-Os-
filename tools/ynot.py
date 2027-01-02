@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import assets
+import brand
 from image import build_archive, build_image, build_volume
 from peer import Peer
 
@@ -33,7 +34,7 @@ KERNEL_TARGET = "x86_64-unknown-none"
 LOADER_TARGET = "x86_64-unknown-uefi"
 # Needed before the system volume can be read, so in the boot image.
 BOOT_PROGRAMS = ["init", "files"]
-VOLUME_PROGRAMS = ["console", "display", "echo", "mandelbrot", "network", "paint",
+VOLUME_PROGRAMS = ["console", "desktop", "display", "echo", "mandelbrot", "network", "paint",
                    "primes"]
 TEST_PROGRAMS = ["isolation", "attack", "hardware", "storage", "reader", "stopping", "netcheck",
                  "sharing", "drawing", "pointing",
@@ -198,14 +199,14 @@ def make_image(loader: bytes, kernel: bytes, archive: bytes, cmdline: str) -> by
     })
 
 
-def system_volume(binaries: Binaries, **changes: bytes) -> bytes:
+def system_volume(binaries: Binaries, without: str = "", **changes: bytes) -> bytes:
     """What the running system reads: the files under system/, and programs.
 
-    `changes` replaces programs, for tests.
+    For tests, `without` leaves out a file and `changes` replaces programs.
     """
     def pack(folder: Path) -> dict:
         return {path.name: pack(path) if path.is_dir() else path.read_bytes()
-                for path in folder.iterdir()}
+                for path in folder.iterdir() if path.name != without}
     programs = {name: binaries.programs[name] for name in VOLUME_PROGRAMS}
     return build_volume({**pack(ROOT / "system"), "programs": {**programs, **changes}})
 
@@ -497,6 +498,35 @@ def title_is(left: int, top: int, title: str) -> Callable:
     return check
 
 
+def shows_wallpaper(width: int, height: int, pixels: bytes) -> bool:
+    """Compares what is around the console and right of the tiles with the
+    original in tools/brand.py, but not the pixels at an edge."""
+    scale = 8 * height / 1440
+    parts = brand.place(brand.symbol(brand.NIGHT, "#2A1E1A"), width / 2 - 118 * scale,
+                        -140 * height / 1440, scale)
+
+    def is_inside(x: float, y: float, outline: brand.Contour) -> bool:
+        sides = zip(outline, outline[1:] + outline[:1])
+        return sum((b > y) != (d > y) and x < a + (c - a) * (y - b) / (d - b)
+                   for (a, b), (c, d) in sides) % 2 == 1
+
+    def color(x: float, y: float) -> str:
+        for name, outlines in parts:
+            if any(is_inside(x, y, outline) for outline in outlines):
+                return name
+        return brand.INK
+    seen = set()
+    for y in (*range(1, 77, 5), *range(724, height - 1, 5)):
+        for x in range(153, width - 1, 11):
+            around = {color(x + a, y + b) for a in (-0.5, 1.5) for b in (-0.5, 1.5)}
+            if len(around) == 1:
+                seen |= around
+                if pixels[3 * (y * width + x):][:3] != bytes.fromhex(around.pop()[1:]):
+                    return False
+    # The middle of the symbol is behind the console.
+    return seen == {brand.INK, brand.NIGHT}
+
+
 def both(*checks: Callable) -> Callable:
     def check(*screen) -> bool:
         return all(part(*screen) for part in checks)
@@ -578,15 +608,17 @@ BOOTED = [
 
 HEALTHY = BOOTED + [
     "[user ] init: volume: about/, 1 entries",
-    "[user ] init: volume: programs/, 7 entries",
+    "[user ] init: volume: programs/, 8 entries",
     "mouse: ready",
     "[user ] display: ready, 1280 x 800",
+    "[user ] desktop: ready, 2 programs",
     "[user ] init: volume: welcome.txt, 83 bytes",
     "[user ] init: Welcome to Ynot OS.",
     "[user ] init: echo service answered 3 messages",
     "[user ] console: ready",
 ]
 RED, GREEN, BLUE, BACKGROUND = 0xFF0000, 0x00FF00, 0x0000FF, 0x0B101A
+GRAY = 0x404040
 # What user/programs/src/bin/drawing.rs draws, step by step. It waits for a key
 # each time, and says in the log when something looks the same as before.
 DRAWING_SESSION = (
@@ -657,15 +689,56 @@ WINDOW_SESSION = (
                 (540, 363, 740, 463, RED), (742, 335, 1000, 660, BACKGROUND)),
           title_is(1076, 670, "green one")), "e"),
     ("serial:windows: type", "f"),
+    ("serial:windows: look behind them", ""),
+    (both(shows((0, 0, 1280, 10, RED), (0, 10, 1280, 335, GRAY), (0, 335, 538, 800, GRAY),
+                (540, 363, 740, 463, RED), (742, 335, 1280, 670, GRAY),
+                (1078, 698, 1278, 798, GREEN)), title_is(538, 335, "red")), "h"),
+    ("serial:windows: click on the background", mouse((-1179, -699), "left", "-left")),
+    ("serial:windows: type again", "i"),
     # The cross of red is at 728, 349.
-    ("serial:windows: nearly close red", mouse((-551, -450), "left", (0, 200), "-left")),
+    ("serial:windows: nearly close red", mouse((628, 249), "left", (0, 200), "-left")),
     ("serial:windows: close red", mouse((0, -200), "left", "-left")),
     ("serial:windows: look at the rest", ""),
-    (both(shows((400, 300, 700, 500, BACKGROUND), (1078, 698, 1278, 798, GREEN)),
+    (both(shows((400, 300, 700, 500, GRAY), (1078, 698, 1278, 798, GREEN)),
           title_is(1076, 670, "green one")), "g"),
+    ("serial:windows: look at the background", ""),
+    (shows_pointer(728, 349, (0, 0, 1280, 10, RED), (0, 10, 1280, 349, GRAY),
+                   (0, 380, 1280, 800, GRAY)), mouse((3000, -3000), "left", "-left")),
 )
 # What paint.rs shows, if it is the second window. The mouse starts in the middle.
 INK, CHERRY, BLUE_PAINT, PAPER = 0x1B1F2A, 0xD63A2F, 0x2B6CC4, 0xF7F5EE
+# The tiles of user/programs/src/bin/desktop.rs: mandelbrot is at 12, 12 and paint
+# at 12, 120. Each is 128 wide and 96 high.
+IDLE, HOVERED, PRESSED, SIGN = 0x1C2738, 0x2B3A55, 0x2B6CC4, 0x2F73D9
+
+
+def shows_tiles(first: int, second: int) -> Callable:
+    """Checks the colors of both, which are above their names."""
+    return shows(*((12, top, 140, top + 10, color) for top, color in ((12, first), (120, second))),
+                 *((54, top + 13, 98, top + 16, SIGN) for top in (12, 120)))
+
+
+DESKTOP_SESSION = (
+    (both(shows_wallpaper, shows_tiles(IDLE, IDLE), title_is(150, 77, "console")),
+     mouse((-610, -200))),
+    (both(shows_tiles(IDLE, HOVERED), shows_pointer(30, 200)), mouse("left")),
+    # Let go beside it, which starts nothing. Then clicked.
+    (shows_tiles(IDLE, PRESSED), mouse((0, 60), "-left", (0, -60), "left", "-left")),
+    (shows((348, 281, 988, 641, PAPER), (348, 241, 454, 281, INK)), ""),
+    # It started only once.
+    ("for the commands.\nstarted paint, 'stop paint' ends it\n> _", "\x0Epro"),
+    # What is being typed stays.
+    ("\n> pro_", mouse((0, -110), "left", "-left")),
+    (re.compile(r"\nstarted mandelbrot, 'stop mandelbrot' ends it\n(mandelbrot: done\n)?> pro_"),
+     "\x0Egrams\n"),
+    ("> programs\n  paint\n  mandelbrot\n> _", "stop paint\n"),
+    ("\npaint was stopped\n> _", "stop mandelbrot\n"),
+    ("\nmandelbrot was stopped\n> _", "clear\nrun echo\n"),
+    # While another program has the console.
+    ("\nrunning echo, Ctrl+C stops it\n_", mouse((0, 110), "left", "-left")),
+    ("\nrunning echo, Ctrl+C stops it\nstarted paint, 'stop paint' ends it\n_", "\x0E\x03"),
+    ("echo was stopped\n> _", "exit\n"),
+)
 ISOLATED = [
     "'attack' caused exception 14 (page fault)",
     "read at 0xffffffff80000000: protection violation",
@@ -720,6 +793,7 @@ CONSOLE_SESSION = (
 FORBIDDEN = [UNFINISHED, "NOT STOPPED", "ISOLATION FAILED", "HARDWARE FAILED", "STORAGE FAILED", "STOPPING FAILED",
              "SHARING FAILED", "DRAWING FAILED", "POINTING FAILED", "WINDOWS FAILED", "NETWORK FAILED", "PEER FAILED", "network: not available", "[peer ] a ",
              "keyboard: not available",
+             "the desktop does not end", "the desktop ended", "the desktop could not", "there is no list of programs",
              "disk: not available", "disk: stopped", "interrupts are not available",
              "\n[info ] boot: forged"]
 
@@ -917,6 +991,27 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
                 (title_is(346, 213, "paint"), mouse((258, -364), "left", "-left", (220, 0))),
                 ("\npaint ended\n> _", "run paint\n"),
                 ("so use 'draw paint'\npaint ended\n> _", "exit\n")))
+    for cpu in ("qemu64", "max"):
+        case(f"the desktop, {cpu}", kernel, "exit=qemu", EXIT_SUCCESS, HEALTHY, cpu=cpu,
+             steps=DESKTOP_SESSION)
+    # The console works without it. Then there is one color behind the windows.
+    for name, disk, reason in [
+        ("a desktop", system_volume(binaries, desktop=b"not a program"),
+         ["the desktop could not", "be loaded: Kernel(BadProgram)"]),
+        ("a list of programs", system_volume(binaries, without="desktop.txt"),
+         ["there is no list of programs", "programs: NotFound"]),
+        # Echo sends messages that are not names.
+        ("a desktop that keeps to the rules",
+         system_volume(binaries, desktop=binaries.programs["echo"]), []),
+        # Keeps the processor busy, and does not end with the session.
+        ("a desktop that ever ends", system_volume(binaries, desktop=binaries.programs["attack"]),
+         ["the desktop does not end", "the desktop ended", "ended: Stopped"]),
+    ]:
+        case(f"console without {name}", kernel, "exit=qemu", EXIT_SUCCESS,
+             ["[user ] console: ready", "init finished", READY, *reason], disk=disk,
+             steps=(("for the commands.\n> _", "draw paint\n"),
+                    (shows((0, 0, 150, 800, BACKGROUND), (348, 281, 988, 641, PAPER)), "\x0E"),
+                    ("\nstarted paint, 'stop paint' ends it\n> _", "exit\n")))
     case("a crash report replaces a picture", kernel, "", None,
          ["FATAL EXCEPTION 2", "system halted"],
          steps=(("serial:console: ready", "draw mandelbrot\n"), (shows_mandelbrot, NMI),
@@ -1137,7 +1232,16 @@ def snapshot(folder: Path, scene: str) -> None:
              # Where the last stroke ends, and the end of its color.
              (shows_pointer(638 + 540, 398 + 280, (1136, 518, 1141, 668, BLUE_PAINT)), STOP))
     data = image.read_bytes()
-    if scene == "crash":
+    if scene == "desktop":
+        # Starts both programs with the mouse, and moves them to the right.
+        steps = (("for the commands.\n> _", "programs\n"),
+                 ("none\n> _", mouse((-564, -340), "left", "-left")),
+                 (shows_mandelbrot, mouse((424, 167), "left", (3000, -3000), "-left")),
+                 (title_is(636, 0, "mandelbrot"), mouse((-1203, 172), "left", "-left")),
+                 (shows((376, 309, 1016, 669, PAPER)),
+                  mouse((424, 83), "left", (3000, 3000), "-left", (-321, -201))),
+                 *steps[-2:])
+    elif scene == "crash":
         # A real fault, which only this kernel can be asked for.
         faulty = build_kernel(ROOT / "target" / "fault-injection", faults=True)
         details |= {"configuration": "release, with fault injection: fault=null-read",
@@ -1214,9 +1318,9 @@ def main() -> None:
     tests.add_argument("--only", default="", help="run only tests whose name contains this text")
     capture = commands.add_parser("snapshot", help="capture a real screenshot and serial log")
     capture.add_argument("folder", type=Path)
-    capture.add_argument("--scene", choices=("session", "crash", "isolation"), default="session",
-                         help="what to show: windows and the console, a kernel crash report, or "
-                              "hostile programs (default session)")
+    capture.add_argument("--scene", choices=("session", "desktop", "crash", "isolation"), default="session",
+                         help="what to show: windows and the console, the desktop, a kernel "
+                              "crash report, or hostile programs (default session)")
     commands.add_parser("repro", help="verify that builds are reproducible")
     commands.add_parser("ci", help="check, repro and boot-test")
     args = parser.parse_args()

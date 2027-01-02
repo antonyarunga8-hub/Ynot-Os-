@@ -2,7 +2,7 @@
 //! print, because some come from programs.
 
 use core::fmt;
-use ynot_abi::MAX_NAME;
+use ynot_abi::{MAX_NAME, is_program_name};
 
 /// 1 to 16 lower-case letters, digits and hyphens.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -13,8 +13,7 @@ pub struct Name {
 
 impl Name {
     pub fn new(name: &[u8]) -> Option<Self> {
-        let valid = |b: &u8| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-';
-        if name.is_empty() || !name.iter().all(valid) {
+        if !is_program_name(name) {
             return None;
         }
         let mut bytes = [0; MAX_NAME];

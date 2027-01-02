@@ -3,11 +3,12 @@
 //! It draws in a window. If there is no display service, it uses the text screen
 //! and the keyboard instead.
 //!
-//! `init` sends it six handles, in the order that [`Console::start`] expects.
+//! `init` sends it seven handles, in the order that [`Console::start`] expects.
 //! A program that it runs gets one channel: every typed line is a message to the
 //! program, and every message from the program is a line of output. Programs that
 //! were started with `draw` run at the same time as the console, and get what is
-//! typed in their own window instead.
+//! typed in their own window instead. The desktop asks for such programs too: each
+//! message from it is the name of one.
 #![no_std]
 #![no_main]
 
@@ -19,7 +20,7 @@ use ynot_user::abi::devices::screen;
 use ynot_user::abi::display::{DisplayError, Event, Rect};
 use ynot_user::abi::files::{FileError, Kind, MAX_FILE_NAME};
 use ynot_user::abi::network::NetworkError;
-use ynot_user::abi::{Error, ExitStatus, MAX_MESSAGE, MAX_NAME};
+use ynot_user::abi::{Error, ExitStatus, MAX_MESSAGE, MAX_NAME, is_program_name};
 use ynot_user::devices::read_key;
 use ynot_user::display::{Events, Picture, connect, screen_size};
 use ynot_user::files::{LoadError, entry, load_program, open, read};
@@ -242,6 +243,8 @@ struct Console {
     root: Handle,
     network: Handle,
     display: Handle,
+    /// Asks for programs. `None` once it has gone.
+    desktop: Option<Handle>,
     editor: LineEditor,
     /// What is in front of the line being typed.
     prompt: &'static [u8],
@@ -300,6 +303,7 @@ impl Console {
         let next = || receive_handle(first, &mut [0; 8]).ok()?.1;
         let (launcher, keyboard, screen) = (next()?, next()?, next()?);
         let (root, network, display) = (next()?, next()?, next()?);
+        let desktop = Some(next()?);
         close(first).ok()?;
         Some(Self {
             launcher,
@@ -307,6 +311,7 @@ impl Console {
             root,
             network,
             display,
+            desktop,
             editor: LineEditor::new(),
             prompt: b"",
             jobs: [const { None }; MAX_JOBS],
@@ -340,16 +345,7 @@ impl Console {
                         self.attend(index)?;
                     }
                 }
-                Command::Draw(name) => match connect(self.display, name, true) {
-                    Ok(display) => {
-                        if self.start_program(name, Some(display))?.is_some() {
-                            say!(self, "started {name}, 'stop {name}' ends it\n")?;
-                        }
-                    }
-                    Err(DisplayError::TooMany) => self.write(b"too many windows\n")?,
-                    Err(DisplayError::BadRequest) => self.write(b"that is not a name\n")?,
-                    Err(DisplayError::NoAnswer) => self.write(b"there is no display\n")?,
-                },
+                Command::Draw(name) => self.draw(name)?,
                 Command::Programs => self.list_programs()?,
                 Command::Stop(name) => self.stop_program(name)?,
                 Command::Network => self.show_network()?,
@@ -362,6 +358,37 @@ impl Console {
                 Command::Usage(usage) => say!(self, "use it like this: {usage}\n")?,
             }
         }
+    }
+
+    /// Starts a program that gets a window.
+    fn draw(&mut self, name: &str) -> Result<(), Gone> {
+        match connect(self.display, name, true) {
+            Ok(display) => {
+                if self.start_program(name, Some(display))?.is_some() {
+                    say!(self, "started {name}, 'stop {name}' ends it\n")?;
+                }
+                Ok(())
+            }
+            Err(DisplayError::TooMany) => self.write(b"too many windows\n"),
+            Err(DisplayError::BadRequest) => self.write(b"that is not a name\n"),
+            Err(DisplayError::NoAnswer) => self.write(b"there is no display\n"),
+        }
+    }
+
+    /// Does what the desktop asks for, which is not trusted. If it asks for what
+    /// no program can be called, it is not heard again.
+    fn serve_desktop(&mut self, desktop: Handle) -> Result<(), Gone> {
+        let mut buffer = [0; MAX_MESSAGE];
+        let name = receive(desktop, &mut buffer).unwrap_or(b"");
+        let name = core::str::from_utf8(name).unwrap_or("");
+        if !is_program_name(name.as_bytes()) {
+            let _ = close(desktop);
+            self.desktop = None;
+            return Ok(());
+        }
+        self.erase_line()?;
+        self.draw(name)?;
+        self.restore_line()
     }
 
     /// Handles one event and shows what it did.
@@ -391,7 +418,7 @@ impl Console {
     /// Waits for a key, and meanwhile shows what programs say.
     fn wait(&mut self) -> Result<Wake, Gone> {
         loop {
-            let mut handles = [Handle(0); 1 + 2 * MAX_JOBS];
+            let mut handles = [Handle(0); 2 + 2 * MAX_JOBS];
             handles[0] = self.terminal.input();
             let mut count = 1;
             // For each program, the places of its process and its channel.
@@ -405,6 +432,11 @@ impl Console {
                     (handles[count], place.1) = (job.channel, Some(count));
                     count += 1;
                 }
+            }
+            let desktop = self.desktop.map(|desktop| (count, desktop));
+            if let Some((place, desktop)) = desktop {
+                handles[place] = desktop;
+                count += 1;
             }
             let handles = &handles[..count];
             let mut ready = poll_for(handles, 0).map_err(|_| Gone)?;
@@ -426,6 +458,9 @@ impl Console {
                     self.finish(index)?;
                     self.restore_line()?;
                 }
+            }
+            if let Some((_, desktop)) = desktop.filter(|(place, _)| is_ready(*place)) {
+                self.serve_desktop(desktop)?;
             }
             // After at most one line from each, so that a key always gets
             // through.

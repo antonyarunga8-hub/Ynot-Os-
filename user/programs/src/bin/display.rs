@@ -1,7 +1,7 @@
 //! The display service. Gets the display device in its first message and answers
 //! whether it can use it. Then it gets the mouse and the keyboard, and shows the
-//! pictures of its clients in windows, until every client has gone. The messages
-//! are described in `ynot_abi::display`.
+//! pictures of its clients in windows, and one behind them, until every client has
+//! gone. The messages are described in `ynot_abi::display`.
 //!
 //! Clients are not trusted. The service never waits for one, and copies pixels
 //! without looking at them, because they can change at any time.
@@ -28,12 +28,12 @@ ynot_user::program!(main);
 const MAX_CLIENTS: usize = 16;
 /// Wider screens are refused. A row must fit on the stack.
 const MAX_WIDTH: usize = 4096;
-/// Behind all windows.
+/// Behind all windows, if no client draws there.
 const BACKGROUND: u32 = 0x0B_10_1A;
 
 struct Picture {
     memory: SharedMemory,
-    /// On the screen, with room for the frame.
+    /// On the screen. Has room for the frame, except for the background.
     place: Rect,
 }
 
@@ -85,6 +85,8 @@ struct Service {
     shortcut: Shortcut,
     pointer: Pointer,
     clients: Clients,
+    /// The client with the right to what is behind the windows.
+    background: Option<usize>,
     /// The clients that have a window.
     stack: Stack<MAX_CLIENTS>,
     /// The window that is being moved, and where it is held, from its corner.
@@ -147,6 +149,7 @@ fn main(first: Option<Handle>) -> u32 {
         shortcut: Shortcut::default(),
         pointer: Pointer::new(width, height),
         clients: [const { None }; MAX_CLIENTS],
+        background: None,
         stack: Stack::new(),
         drag: None,
         closing: None,
@@ -179,10 +182,20 @@ fn topmost(clients: &Clients, order: &[usize], x: u32, y: u32) -> Option<(usize,
 }
 
 /// The client whose picture is there, which is the only part that it hears of.
-fn topmost_picture(clients: &Clients, order: &[usize], x: u32, y: u32) -> Option<usize> {
-    topmost(clients, order, x, y)
-        .filter(|(_, part)| *part == Part::Picture)
-        .map(|(index, _)| index)
+fn topmost_picture(
+    clients: &Clients,
+    order: &[usize],
+    background: Option<usize>,
+    x: u32,
+    y: u32,
+) -> Option<usize> {
+    match topmost(clients, order, x, y) {
+        Some((index, part)) => (part == Part::Picture).then_some(index),
+        None => background.filter(|index| {
+            let client = clients[*index].as_ref();
+            client.is_some_and(|client| client.picture.is_some())
+        }),
+    }
 }
 
 impl Listener {
@@ -268,16 +281,26 @@ impl Service {
     }
 
     fn connect(&mut self, connect: Connect) -> Result<Handle, DisplayError> {
-        let free = self.clients.iter_mut().find(|client| client.is_none());
+        let (text, can_close) = match connect {
+            Connect::Window { title, can_close } => (title, can_close),
+            Connect::Background if self.background.is_some() => {
+                return Err(DisplayError::TooMany);
+            }
+            Connect::Background => (&b""[..], false),
+        };
+        let free = self.clients.iter().position(Option::is_none);
         let free = free.ok_or(DisplayError::TooMany)?;
         let (channel, theirs) = channel().map_err(|_| DisplayError::TooMany)?;
+        if connect == Connect::Background {
+            self.background = Some(free);
+        }
         let mut title = [0; MAX_NAME];
-        title[..connect.title.len()].copy_from_slice(connect.title);
-        *free = Some(Client {
+        title[..text.len()].copy_from_slice(text);
+        self.clients[free] = Some(Client {
             channel,
             title,
-            title_length: connect.title.len(),
-            can_close: connect.can_close,
+            title_length: text.len(),
+            can_close,
             is_known: false,
             picture: None,
             listener: None,
@@ -301,7 +324,7 @@ impl Service {
             memory
         });
         let is_open = if request == Some(DisplayRequest::Size) {
-            let (width, height) = self.largest();
+            let (width, height) = self.largest(index);
             answer(channel, &encode_size(width, height), None)
         } else {
             // The outer result is about the device, the inner about the client.
@@ -339,6 +362,7 @@ impl Service {
 
     fn drop_client(&mut self, index: usize) -> Result<(), Gone> {
         self.remove_picture(index)?;
+        self.background.take_if(|background| *background == index);
         if let Some(client) = self.clients[index].take() {
             let _ = close(client.channel);
             if let Some(listener) = client.listener {
@@ -435,11 +459,11 @@ impl Service {
         let before = self.pointer.area();
         let held = self.pointer.buttons;
         let (clients, order) = (&self.clients, self.stack.windows());
-        let hit = |x, y| topmost_picture(clients, order, x, y);
+        let background = self.background;
+        let hit = |x, y| topmost_picture(clients, order, background, x, y);
         let news = self.pointer.feed(event, hit);
         news.into_iter().flatten().for_each(|news| self.tell(news));
-        // Without a window, the screen belongs to the text.
-        if self.stack.front().is_none() {
+        if !self.has_screen() {
             return Ok(());
         }
         let screen = Rect::of_size(self.width, self.height);
@@ -503,10 +527,26 @@ impl Service {
                 self.send_event(after, Event::Focus(true));
             }
         }
+        self.refresh()
+    }
+
+    /// The picture of the background, if there is one.
+    fn backdrop(&self) -> Option<&Picture> {
+        self.clients[self.background?].as_ref()?.picture.as_ref()
+    }
+
+    /// Without a picture, the screen belongs to the text.
+    fn has_screen(&self) -> bool {
+        self.stack.front().is_some() || self.backdrop().is_some()
+    }
+
+    /// Pictures have come, gone or changed their order.
+    fn refresh(&mut self) -> Result<(), Gone> {
         self.settle_pointer();
-        match after {
-            Some(_) => self.redraw(Rect::of_size(self.width, self.height)),
-            None => Ok(hide(self.device)?),
+        if self.has_screen() {
+            self.redraw(Rect::of_size(self.width, self.height))
+        } else {
+            Ok(hide(self.device)?)
         }
     }
 
@@ -552,12 +592,17 @@ impl Service {
 
     fn settle_pointer(&mut self) {
         let (clients, order) = (&self.clients, self.stack.windows());
-        let hit = |x, y| topmost_picture(clients, order, x, y);
+        let background = self.background;
+        let hit = |x, y| topmost_picture(clients, order, background, x, y);
         let news = self.pointer.settle(hit);
         news.into_iter().flatten().for_each(|news| self.tell(news));
     }
 
-    fn largest(&self) -> (u32, u32) {
+    /// The largest picture of a client, and for the background the only one.
+    fn largest(&self, index: usize) -> (u32, u32) {
+        if self.background == Some(index) {
+            return (self.width, self.height);
+        }
         // Checked before the service began.
         largest(self.width, self.height).unwrap_or((0, 0))
     }
@@ -576,8 +621,13 @@ impl Service {
         memory: Option<SharedMemory>,
     ) -> Result<Result<(), DisplayError>, Gone> {
         // The size is checked first, so that nothing below can overflow.
-        let (width, height) = self.largest();
-        let fits = !size.is_empty() && size.is_inside(width, height);
+        let (width, height) = self.largest(index);
+        let is_background = self.background == Some(index);
+        let fits = if is_background {
+            size == Rect::of_size(width, height)
+        } else {
+            !size.is_empty() && size.is_inside(width, height)
+        };
         let needed = || size.width as usize * size.height as usize;
         let Some(memory) = memory.filter(|memory| fits && memory.len() >= needed()) else {
             return Ok(Err(DisplayError::BadRequest));
@@ -588,6 +638,14 @@ impl Service {
         let Some(client) = &mut self.clients[index] else {
             return Ok(Err(DisplayError::BadRequest));
         };
+        if is_background {
+            client.picture = Some(Picture {
+                memory,
+                place: size,
+            });
+            self.refresh()?;
+            return Ok(Ok(()));
+        }
         let old = client.picture.as_ref().map(|picture| frame(&picture.place));
         let place = match &old {
             // Stays where it is, if it can.
@@ -646,7 +704,13 @@ impl Service {
                 ..part
             };
             let row = &mut row[..part.width as usize];
-            row.fill(BACKGROUND);
+            match self.backdrop() {
+                Some(picture) => {
+                    let start = y as usize * self.width as usize + part.x as usize;
+                    picture.memory.read(start, row);
+                }
+                None => row.fill(BACKGROUND),
+            }
             for index in self.stack.windows() {
                 let Some(client) = &self.clients[*index] else {
                     continue;
