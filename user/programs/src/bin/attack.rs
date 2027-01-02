@@ -27,7 +27,9 @@ fn main(channel: Option<Handle>) -> u32 {
     let Some(channel) = channel else {
         return 90;
     };
-    let Ok(message) = receive(channel, &mut buffer) else {
+    // The right to a window stays open, if there is one. While it is, the display
+    // service cannot end.
+    let Ok((message, _)) = receive_handle(channel, &mut buffer) else {
         return 91;
     };
     let (seed, name) = message.split_first().unwrap_or((&0, &[]));
@@ -88,7 +90,8 @@ fn attack(channel: Handle, seed: u8, name: &str) -> u32 {
             "vector-registers" => asm!("xorps xmm0, xmm0", out("xmm0") _),
             "x87" => asm!("fld1", out("st(0)") _),
             // Never stops, so everything else must run in spite of it. Also what
-            // it does in place of the desktop, whose first message is empty.
+            // it does if the first message is empty: in place of the desktop, or
+            // started with `draw`.
             "spin" | "" => loop {
                 asm!("pause");
             },

@@ -788,7 +788,9 @@ CONSOLE_SESSION = (
     ("\n???drawn?[2J\nattack ended\n> _", "run attack\n"),
     ("attack ended\n> run attack\nrunning attack, Ctrl+C stops it\n_", "0send-forever\n"),
     ("\nmore\nmore\nmore\nmore\n", "\x03"),
-    ("attack was stopped\n> _", "exit\n"),
+    # It never stops by itself, and must not outlive the console.
+    ("attack was stopped\n> _", "draw attack\n"),
+    ("\nstarted attack, 'stop attack' ends it\n> _", "exit\n"),
 )
 FORBIDDEN = [UNFINISHED, "NOT STOPPED", "ISOLATION FAILED", "HARDWARE FAILED", "STORAGE FAILED", "STOPPING FAILED",
              "SHARING FAILED", "DRAWING FAILED", "POINTING FAILED", "WINDOWS FAILED", "NETWORK FAILED", "PEER FAILED", "network: not available", "[peer ] a ",

@@ -322,8 +322,10 @@ fn check_focus(service: Handle, green: &Window) -> Outcome {
     blue.expect(Event::Focus(false))?;
     green.expect(Event::Focus(true))?;
     let again = draw(blue.display, SMALL, BLUE)?;
+    // Nor does one in a window that is behind another.
+    let behind = draw(blue.display, (300, 100), BLUE)?;
     print!("windows: type");
     green.expect_keys(b"f")?;
-    drop((larger, again));
+    drop((larger, again, behind));
     close(blue.display).map_err(|_| "not closed")
 }
