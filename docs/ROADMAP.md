@@ -1,5 +1,7 @@
 # Roadmap
 
+States: **merged** work is on `main` and tested, **started** is in progress, and **not started** is planned. What the later milestones might look like is drawn in the [proposed architecture](DIAGRAMS/PROPOSED.md).
+
 A milestone is complete only when it meets the [definition of done](../CONTRIBUTING.md#definition-of-done). There are no dates here, because we have no basis for honest ones yet.
 
 | Milestone | Exit gate | State |
@@ -9,7 +11,7 @@ A milestone is complete only when it meets the [definition of done](../CONTRIBUT
 | M2 Kernel foundations | Memory and exception tests pass reliably | Merged, working in QEMU. **Open:** tag |
 | M3 Processes | Isolated tasks run and communicate | Merged, working in QEMU: threads, isolated programs, system calls and channels. **Open:** tag |
 | M4 System services | Services run on virtual hardware | Merged, working in QEMU: keyboard, read-only disk and network drivers, isolated file and network services, programs loaded from disk, and a text console. **Open:** tag. See the [review](REVIEWS/M04.md) |
-| M5 Graphics and desktop | Interactive desktop | Started: programs can share memory, show pictures and use the mouse |
+| M5 Graphics and desktop | Interactive desktop | Started: several programs run in windows, with the mouse and the keyboard |
 | M6 Application ecosystem | Independently built applications install and run | Not started |
 | M7 Universal architecture | ARM64 build and adaptive interface | Not started |
 | M8 Security and ecosystem | Security review and end-to-end tests | Not started |
@@ -17,8 +19,7 @@ A milestone is complete only when it meets the [definition of done](../CONTRIBUT
 
 ## Next: the rest of M5
 
-1. **Windows**: several programs on the screen at once, with keys and clicks going to the right one.
-2. **A desktop**: starting programs, and the console in a window.
+**A desktop**: a background, and starting programs with the mouse.
 
 Writable storage needs its own [decision](DECISIONS/0011-read-only-volumes.md#consequences), and is recommended before M6.
 
@@ -28,6 +29,6 @@ Before the first test on physical hardware, the direct map must stop covering de
 
 | Decision | State |
 |---|---|
-| Final name, trademark and domain | "Ynot OS" is a working name |
+| Final name, trademark and domain | "Ynot OS" is a working name. It was kept in January 2027, when a logo was added. No search has been done |
 | Licence | All rights reserved until an IP review ([ADR 0005](DECISIONS/0005-licence-holding-position.md)) |
 | Community and commercial editions | Recommended in the blueprint, not decided |

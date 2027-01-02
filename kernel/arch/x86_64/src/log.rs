@@ -6,7 +6,7 @@ use crate::sync::KernelLock;
 use core::fmt::{self, Write};
 use ynot_abi::devices::screen;
 use ynot_boot_protocol::BootInfo;
-use ynot_kernel_core::console::{Console, Surface};
+use ynot_text::{Console, Surface, scale_for};
 
 struct Log {
     serial: Serial,
@@ -30,7 +30,10 @@ pub fn init_serial() {
 pub unsafe fn init_screen(info: &BootInfo) {
     // SAFETY: guaranteed by the caller.
     let framebuffer = unsafe { LinearFramebuffer::from_boot_info(info) };
-    LOG.lock().screen = framebuffer.and_then(Console::new);
+    LOG.lock().screen = framebuffer.and_then(|surface| {
+        let scale = scale_for(surface.width());
+        Console::new(surface, scale)
+    });
 }
 
 pub fn has_screen() -> bool {

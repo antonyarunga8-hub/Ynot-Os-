@@ -4,7 +4,9 @@
 #![forbid(unsafe_code)]
 
 use ynot_abi::devices::MouseEvent;
-use ynot_abi::display::{PointerEvent, Rect};
+use ynot_abi::display::{Event, PointerEvent, Rect};
+
+pub mod windows;
 
 const SHAPE: [&[u8; 12]; 19] = [
     b"#           ",
@@ -149,17 +151,21 @@ impl Pointer {
     }
 }
 
-const QUEUE: usize = 16;
+const QUEUE: usize = 32;
 
-/// What a client has not asked for yet. Keeps clicks, and where they happened,
-/// unless there are too many. The last event is always right.
+/// What a client has not asked for yet. Keeps clicks and keys in order, and
+/// drops keys if there are too many. The last thing said about the pointer, and
+/// about being in front, always arrives.
 pub struct Events {
-    events: [PointerEvent; QUEUE],
+    events: [Event; QUEUE],
     start: usize,
     length: usize,
     last: PointerEvent,
     /// Whether the last event was only a movement, so that another replaces it.
     is_open: bool,
+    /// What did not fit.
+    late_focus: Option<bool>,
+    late_pointer: Option<PointerEvent>,
 }
 
 impl Events {
@@ -171,33 +177,53 @@ impl Events {
             y: 0,
         };
         Self {
-            events: [NOTHING; QUEUE],
+            events: [Event::Focus(false); QUEUE],
             start: 0,
             length: 0,
             last: NOTHING,
             is_open: false,
+            late_focus: None,
+            late_pointer: None,
         }
     }
 
-    pub fn push(&mut self, event: PointerEvent) {
-        if event == self.last {
-            return;
+    pub fn push(&mut self, event: Event) {
+        let mut is_movement = false;
+        if let Event::Pointer(event) = event {
+            if event == self.last {
+                return;
+            }
+            is_movement = event.buttons == self.last.buttons && event.present == self.last.present;
+            self.last = event;
         }
-        let is_movement = event.buttons == self.last.buttons && event.present == self.last.present;
-        self.last = event;
-        if self.length > 0 && (is_movement && self.is_open || self.length == QUEUE) {
+        if is_movement && self.is_open && self.length > 0 {
             self.events[(self.start + self.length - 1) % QUEUE] = event;
-        } else {
+        } else if self.length < QUEUE {
             self.events[(self.start + self.length) % QUEUE] = event;
             self.length += 1;
             self.is_open = is_movement;
+        } else {
+            match event {
+                Event::Pointer(event) => self.late_pointer = Some(event),
+                Event::Focus(is_front) => self.late_focus = Some(is_front),
+                Event::Key(_) => {}
+            }
         }
     }
 
-    pub fn pop(&mut self) -> Option<PointerEvent> {
+    pub fn pop(&mut self) -> Option<Event> {
         self.length = self.length.checked_sub(1)?;
         let event = self.events[self.start];
         self.start = (self.start + 1) % QUEUE;
+        let late = match self.late_focus.take() {
+            Some(is_front) => Some(Event::Focus(is_front)),
+            None => self.late_pointer.take().map(Event::Pointer),
+        };
+        if let Some(late) = late {
+            self.events[(self.start + self.length) % QUEUE] = late;
+            self.length += 1;
+            self.is_open = false;
+        }
         Some(event)
     }
 }
@@ -212,6 +238,7 @@ impl Default for Events {
 mod tests {
     use super::News::{At, Left};
     use super::*;
+    use ynot_abi::devices::KeyEvent;
 
     fn mouse(x: i16, y: i16, buttons: u8) -> MouseEvent {
         MouseEvent { x, y, buttons }
@@ -295,34 +322,56 @@ mod tests {
     }
 
     #[test]
-    fn unread_movements_are_replaced_and_clicks_kept() {
-        let at = |x, buttons| PointerEvent {
-            present: true,
-            buttons,
-            x,
-            y: 0,
+    fn unread_movements_are_replaced_and_the_rest_kept() {
+        let at = |x, buttons| {
+            Event::Pointer(PointerEvent {
+                present: true,
+                buttons,
+                x,
+                y: 0,
+            })
         };
-        let gone = PointerEvent::default();
+        let key = |code| {
+            Event::Key(KeyEvent {
+                code,
+                extended: false,
+                pressed: true,
+                character: 0,
+            })
+        };
+        let gone = Event::Pointer(PointerEvent::default());
         let mut events = Events::new();
-        events.push(gone);
-        for event in [at(1, 0), at(2, 0), at(3, 0), at(3, 1), at(4, 1), at(5, 1)] {
+        for event in [gone, at(1, 0), at(2, 0), at(3, 0), at(3, 1), at(4, 1)] {
             events.push(event);
         }
-        events.push(at(5, 0));
-        events.push(gone);
-        let drain = |events: &mut Events| -> Vec<PointerEvent> {
-            core::iter::from_fn(|| events.pop()).collect()
-        };
-        assert_eq!(
-            drain(&mut events),
-            [at(1, 0), at(3, 0), at(3, 1), at(5, 1), at(5, 0), gone]
-        );
-        for step in 0..1000 {
-            events.push(at(step, step as u8 % 2));
+        for event in [at(5, 1), at(5, 0), at(6, 0), key(1), at(7, 0), gone] {
+            events.push(event);
         }
+        let drain =
+            |events: &mut Events| -> Vec<Event> { core::iter::from_fn(|| events.pop()).collect() };
+        // Nothing moves across a key.
+        let expected = [
+            at(1, 0),
+            at(3, 0),
+            at(3, 1),
+            at(5, 1),
+            at(5, 0),
+            at(6, 0),
+            key(1),
+            at(7, 0),
+            gone,
+        ];
+        assert_eq!(drain(&mut events), expected);
+        for step in 0..100 {
+            events.push(at(step, step as u8 % 2));
+            events.push(key(step as u8));
+        }
+        events.push(Event::Focus(true));
+        events.push(Event::Focus(false));
         let all = drain(&mut events);
-        assert_eq!((all.len(), all[0]), (QUEUE, at(0, 0)));
-        assert_eq!(all[QUEUE - 1], at(999, 1));
+        assert_eq!(all.len(), QUEUE + 2);
+        assert_eq!(all[..3], [at(0, 0), key(0), at(1, 1)]);
+        assert_eq!(all[QUEUE..], [Event::Focus(false), at(99, 1)]);
     }
 
     #[test]

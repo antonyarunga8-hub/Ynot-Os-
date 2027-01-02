@@ -40,4 +40,4 @@ A milestone is complete when all of these exist:
 - the change has been reviewed;
 - a snapshot in `docs/SNAPSHOTS/` records real output, the commit and the environment.
 
-Concept artwork never goes in `docs/SNAPSHOTS/`.
+Concept artwork never goes in `docs/SNAPSHOTS/` or `assets/system-snapshots/`. Logos follow the [brand guidelines](assets/branding/BRAND_GUIDELINES.md).

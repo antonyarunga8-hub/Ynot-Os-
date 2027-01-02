@@ -2,7 +2,9 @@
 
 One operating system family with experiences suited to each kind of device, built around user ownership, performance, accessibility and developer freedom.
 
-"Ynot OS" is a working name. A trademark and domain search is still needed before any public branding.
+"Ynot OS" is a working name, and the [logo](../assets/branding/BRAND_GUIDELINES.md) a working identity. A trademark and domain search is still needed before either is used commercially.
+
+These are goals. What exists today is in the [roadmap](ROADMAP.md).
 
 ## Principles
 

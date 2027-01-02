@@ -65,7 +65,8 @@ fn main(channel: Option<Handle>) -> u32 {
             height: 1,
         };
         if picture.show(part).is_err() {
-            return 3;
+            // The window has been closed.
+            return 0;
         }
     }
     let _ = send(channel, b"done");

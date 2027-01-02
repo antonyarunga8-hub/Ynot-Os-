@@ -1,12 +1,12 @@
 # Master architecture
 
-Only the lower layers exist today. The right-hand column is the honest state of each one.
+Only the lower layers exist today. The right-hand column is the honest state of each one. Diagrams show the [current](DIAGRAMS/CURRENT.md) and the [proposed](DIAGRAMS/PROPOSED.md) architecture.
 
 | Layer | Responsibility | State |
 |---|---|---|
 | Experience | Desktop, tablet and mobile shells, accessibility | Not started (M5, M7) |
 | Application platform | Runtime, SDK, packages, permissions | Not started (M6) |
-| System services | Files, network, audio, display, input, power, identity | Read-only files, basic networking and a text console (M4), and a basic display with a mouse pointer (M5). The rest is not started |
+| System services | Files, network, audio, display, input, power, identity | Read-only files, basic networking and a text console (M4), and a display service with windows and a mouse pointer (M5). The rest is not started |
 | Kernel | Memory, scheduling, processes, IPC, drivers | Boot, exceptions, memory management, timer, threads, processes, channels, shared memory, device discovery, keyboard, mouse, disk, network and screen drivers |
 | Architecture layer | CPU-specific entry, paging, interrupts | x86-64 only |
 | Boot loader | Load, map and enter the kernel | Working on UEFI |
@@ -20,6 +20,8 @@ boot/uefi ──uses──► boot/elf
     └──enters at run time──────────────────────►┘ ──uses──► kernel/arch/x86_64/paging, boot/elf
                                                  │
  user/fs, user/net, user/console, user/display ◄── user/programs ──► abi
+
+ text ◄── kernel/arch/x86_64, user/display, user/programs
 ```
 
 - `kernel/core` contains no hardware access and no architecture-specific code. It runs, and is tested, on the host.

@@ -23,6 +23,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
+import assets
 from image import build_archive, build_image, build_volume
 from peer import Peer
 
@@ -35,7 +36,8 @@ BOOT_PROGRAMS = ["init", "files"]
 VOLUME_PROGRAMS = ["console", "display", "echo", "mandelbrot", "network", "paint",
                    "primes"]
 TEST_PROGRAMS = ["isolation", "attack", "hardware", "storage", "reader", "stopping", "netcheck",
-                 "sharing", "drawing", "pointing"]
+                 "sharing", "drawing", "pointing",
+                 "windows"]
 READY = "boot: boot sequence complete"
 EXIT_SUCCESS, EXIT_FAILURE = 33, 35  # see kernel/arch/x86_64/src/qemu.rs
 
@@ -140,6 +142,12 @@ class Binaries:
     def drawing_archive(self) -> bytes:
         return build_archive({
             "init": self.programs["drawing"],
+            "display": self.programs["display"],
+        })
+
+    def windows_archive(self) -> bytes:
+        return build_archive({
+            "init": self.programs["windows"],
             "display": self.programs["display"],
         })
 
@@ -344,8 +352,10 @@ def free_port() -> int:
 
 STOP, NMI, FREEZE = "<stop>", "<nmi>", "<freeze>"
 UNFINISHED = "--- never seen"
+# All of it, because a slow computer shows the first line long before the last.
+CRASH_REPORT = re.compile(r"\n\[error\] cpu: FATAL EXCEPTION 2[\s\S]*system halted")
 KEY_NAMES = {" ": "spc", "\n": "ret", "\b": "backspace", "/": "slash", ".": "dot",
-             "-": "minus", "!": "shift-1", "\x03": "ctrl-c"}
+             "-": "minus", "!": "shift-1", "\x03": "ctrl-c", "\x0E": "alt-tab"}
 
 
 def press_keys(monitor: "Monitor", text: str) -> None:
@@ -428,33 +438,70 @@ def shows_mandelbrot(width: int, height: int, pixels: bytes) -> bool:
             return bytes(3)
         return bytes(min(start + rounds * slope, 255) for start, slope in ((8, 5), (16, 9), (48, 14)))
 
-    left, top = (width - 640) // 2, (height - 400) // 2
+    left, top = window_at(width, height, (640, 400), 1)
     at = lambda x, y: pixels[3 * ((top + y) * width + left + x):][:3]
     # The last row first, because it is drawn last.
     return all(at(x, y) == color(x, y) for y in (399, *range(0, 399, 7)) for x in range(0, 640, 9))
 
 
-def read_screen(monitor: "Monitor", picture: Path) -> str:
-    """The text on the emulated display, read from its pixels.
+def window_at(width: int, height: int, size: tuple[int, int], others: int = 0) -> tuple[int, int]:
+    """Where the display service first puts the picture of a window, as in
+    user/display/src/windows.rs."""
+    return tuple(min((screen - (part + frame)) // 2 + others % 8 * 28, screen - (part + frame))
+                 + before for screen, part, frame, before
+                 in zip((width, height), size, (4, 30), (2, 28)))
 
-    Knows the layout and the font of kernel/core/src/console.rs. Returns nothing
-    before the kernel has drawn anything.
-    """
-    width, height, pixels = read_pixels(monitor, picture)
-    scale = 2 if width >= 1000 else 1
+
+FRONT, BACK = 0x2B6CC4, 0x3A4252
+
+
+def read_text(width: int, pixels: bytes, corner: tuple[int, int], columns: int, rows: int,
+              scale: int) -> str:
+    """Reads text from its pixels. Knows the layout and the font of text/src."""
     font = {}
-    source = (ROOT / "kernel/core/src/font.rs").read_text(encoding="utf-8")
+    source = (ROOT / "text/src/font.rs").read_text(encoding="utf-8")
     for code, row in enumerate(re.findall(r"^    \[((?:0x[0-9A-F]{2}(?:, )?){7})\]", source, re.M)):
         font[tuple(int(bits, 16) for bits in row.split(", "))] = chr(0x20 + code)
     lines = []
-    for top in range(8, height - 8 - 10 * scale + 1, 10 * scale):
+    for row in range(rows):
         line = ""
-        for left in range(8, width - 8 - 6 * scale + 1, 6 * scale):
+        for column in range(columns):
+            left, top = corner[0] + column * 6 * scale, corner[1] + row * 10 * scale
             pixel = lambda x, y: pixels[3 * ((top + scale * y) * width + left + scale * x)]
             glyph = tuple(sum((pixel(x, y) > 128) << (4 - x) for x in range(5)) for y in range(7))
             line += font.get(glyph, "\N{REPLACEMENT CHARACTER}")
         lines.append(line.rstrip())
     return "\n".join(lines).rstrip()
+
+
+def read_screen(monitor: "Monitor", picture: Path) -> str:
+    """The text in the console's window, if it is where it opens, or else on the
+    whole screen. Nothing before the kernel has drawn anything."""
+    width, height, pixels = read_pixels(monitor, picture)
+    scale = 2 if width >= 1000 else 1
+    size = (80 * 6 * scale + 16, 30 * 10 * scale + 16)
+    left, top = window_at(width, height, size)
+    corner = pixels[3 * ((top - 27) * width + left):][:3]
+    if corner in (FRONT.to_bytes(3, "big"), BACK.to_bytes(3, "big")):
+        return read_text(width, pixels, (left + 8, top + 8), 80, 30, scale)
+    return read_text(width, pixels, (8, 8), (width - 16) // (6 * scale),
+                     (height - 16) // (10 * scale), scale)
+
+
+def title_is(left: int, top: int, title: str) -> Callable:
+    """Checks the title of a window whose frame has its corner there."""
+    def check(width: int, height: int, pixels: bytes) -> bool:
+        # A letter more, to see that nothing follows.
+        return read_text(width, pixels, (left + 10, top + 7), len(title) + 1, 1, 2) == title
+    check.__qualname__ = f"title_is({left}, {top}, {title!r})"
+    return check
+
+
+def both(*checks: Callable) -> Callable:
+    def check(*screen) -> bool:
+        return all(part(*screen) for part in checks)
+    check.__qualname__ = " and ".join(part.__qualname__ for part in checks)
+    return check
 
 
 def disk_pattern(sectors: int) -> bytes:
@@ -550,13 +597,13 @@ DRAWING_SESSION = (
     (shows((0, 400, 1280, 800, RED)), "x"),
     (re.compile(r"written while covered\n.*look: text again$", re.S), "x"),
     (re.compile(r"look: text, without pictures$"), "x"),
-    (shows((0, 0, 1280, 350, BACKGROUND), (0, 350, 540, 450, BACKGROUND),
-           (540, 350, 740, 370, RED), (540, 370, 590, 430, RED), (590, 370, 690, 430, GREEN),
-           (690, 370, 740, 430, RED), (540, 430, 740, 450, RED),
-           (740, 350, 1280, 450, BACKGROUND), (0, 450, 1280, 800, BACKGROUND)), "x"),
-    (shows((540, 350, 690, 370, BLUE), (690, 350, 740, 450, RED), (590, 370, 690, 430, GREEN),
-           (540, 370, 590, 430, BLUE), (540, 430, 690, 450, BLUE)), "x"),
-    (shows((540, 350, 740, 450, BLUE), (0, 0, 1280, 350, BACKGROUND)), "x"),
+    (shows((0, 0, 1280, 335, BACKGROUND), (0, 335, 538, 465, BACKGROUND),
+           (538, 335, 540, 465, BACK), (540, 363, 740, 383, RED), (540, 383, 616, 463, RED),
+           (616, 471, 720, 473, FRONT), (618, 411, 718, 471, GREEN), (720, 383, 740, 463, RED),
+           (742, 335, 1280, 465, BACKGROUND), (0, 473, 1280, 800, BACKGROUND)), "x"),
+    (shows((540, 363, 690, 383, BLUE), (690, 363, 740, 383, RED), (618, 411, 718, 471, GREEN),
+           (540, 383, 616, 463, BLUE), (720, 383, 740, 463, RED)), "x"),
+    (shows((540, 363, 740, 463, BLUE), (0, 0, 1280, 335, BACKGROUND)), "x"),
     (re.compile(r"look: text after pictures$"), "x"),
 )
 # What user/programs/src/bin/pointing.rs asks for.
@@ -570,24 +617,54 @@ POINTING_SESSION = (
     (re.compile(r"pointing: look at the text$"), ""),
     # The pointer would be in the corner, where there is never any text.
     (shows((0, 0, 1280, 8, BACKGROUND), (0, 0, 8, 800, BACKGROUND)), "x"),
-    ("serial:pointing: to red", mouse((550, 360))),
+    ("serial:pointing: to red", mouse((550, 373))),
     ("serial:pointing: look at red", ""),
-    (shows_pointer(550, 360, (540, 350, 550, 450, RED), (562, 350, 590, 450, RED),
-                   (590, 370, 690, 430, GREEN)), "x"),
-    ("serial:pointing: to green", mouse((50, 20))),
+    (shows_pointer(550, 373, (540, 363, 550, 463, RED), (562, 363, 616, 463, RED),
+                   (618, 411, 718, 471, GREEN)), "x"),
+    ("serial:pointing: to green", mouse((78, 48))),
     ("serial:pointing: drag", mouse("left", (-200, 0))),
     ("serial:pointing: look at the drag", ""),
-    (shows_pointer(400, 380, (412, 350, 540, 450, BACKGROUND), (540, 350, 590, 450, RED),
-                   (590, 370, 690, 430, GREEN)), "x"),
+    (shows_pointer(428, 421, (442, 363, 538, 463, BACKGROUND), (540, 363, 616, 463, RED),
+                   (618, 411, 718, 471, GREEN)), "x"),
     ("serial:pointing: drop", mouse("-left")),
-    ("serial:pointing: back to red", mouse((150, 0))),
+    ("serial:pointing: back to red", mouse((122, 0))),
     ("serial:pointing: press", mouse("left")),
-    ("serial:pointing: carry to green", mouse((50, 0), "-left")),
+    ("serial:pointing: carry to green", mouse((78, 0), "-left")),
     ("serial:pointing: do much on green",
      mouse(*("left", (4, 3), "-left", (-4, -3)) * 20, (40, 30), "right", then="x")),
     ("serial:pointing: stop", mouse("-right")),
 )
-# What paint.rs shows. Its picture starts at 320, 200, and the mouse in the middle.
+# What user/programs/src/bin/windows.rs asks for. Red is at 540, 363 and green at
+# 568, 391, until it is moved. The mouse starts in the middle of the screen.
+WINDOW_SESSION = (
+    ("serial:windows: look at all of it", ""),
+    (both(shows((2, 28, 1278, 798, BLUE), (0, 28, 2, 800, FRONT), (0, 798, 1280, 800, FRONT)),
+          title_is(0, 0, "large")), "x"),
+    ("serial:windows: look at both", ""),
+    (both(shows((568, 391, 768, 491, GREEN), (540, 363, 566, 463, RED), (538, 335, 540, 465, BACK),
+                (566, 363, 568, 493, FRONT)),
+          title_is(538, 335, "red"), title_is(566, 363, "green one")), "ab"),
+    ("serial:windows: switch", "\x0E"),
+    ("serial:windows: look at red", ""),
+    (both(shows((540, 363, 740, 463, RED), (742, 391, 768, 491, GREEN),
+                (538, 335, 540, 465, FRONT), (768, 391, 770, 493, BACK)),
+          title_is(538, 335, "red")), "c"),
+    ("serial:windows: click on green", mouse((120, 70), "left", "-left")),
+    # From the title to a place beyond the corner of the screen.
+    ("serial:windows: move green", mouse((-100, -90), "left", (3000, 3000), "-left", then="d")),
+    ("serial:windows: look at the corner", ""),
+    (both(shows((1078, 698, 1278, 798, GREEN), (1076, 698, 1078, 800, FRONT),
+                (540, 363, 740, 463, RED), (742, 335, 1000, 660, BACKGROUND)),
+          title_is(1076, 670, "green one")), "e"),
+    ("serial:windows: type", "f"),
+    # The cross of red is at 728, 349.
+    ("serial:windows: nearly close red", mouse((-551, -450), "left", (0, 200), "-left")),
+    ("serial:windows: close red", mouse((0, -200), "left", "-left")),
+    ("serial:windows: look at the rest", ""),
+    (both(shows((400, 300, 700, 500, BACKGROUND), (1078, 698, 1278, 798, GREEN)),
+          title_is(1076, 670, "green one")), "g"),
+)
+# What paint.rs shows, if it is the second window. The mouse starts in the middle.
 INK, CHERRY, BLUE_PAINT, PAPER = 0x1B1F2A, 0xD63A2F, 0x2B6CC4, 0xF7F5EE
 ISOLATED = [
     "'attack' caused exception 14 (page fault)",
@@ -641,7 +718,7 @@ CONSOLE_SESSION = (
     ("attack was stopped\n> _", "exit\n"),
 )
 FORBIDDEN = [UNFINISHED, "NOT STOPPED", "ISOLATION FAILED", "HARDWARE FAILED", "STORAGE FAILED", "STOPPING FAILED",
-             "SHARING FAILED", "DRAWING FAILED", "POINTING FAILED", "NETWORK FAILED", "PEER FAILED", "network: not available", "[peer ] a ",
+             "SHARING FAILED", "DRAWING FAILED", "POINTING FAILED", "WINDOWS FAILED", "NETWORK FAILED", "PEER FAILED", "network: not available", "[peer ] a ",
              "keyboard: not available",
              "disk: not available", "disk: stopped", "interrupts are not available",
              "\n[info ] boot: forged"]
@@ -788,53 +865,72 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
          ["--- screen ---", "init finished"], steps=(*leave, ("processor idle", STOP)))
     case("a crash report replaces the console", kernel, "", None,
          ["FATAL EXCEPTION 2", "system halted"],
-         steps=(("serial:console: ready", "run primes\n"), ("1000 primes up to", NMI),
-                ("\n[error] cpu: FATAL EXCEPTION 2", STOP)))
+         steps=(("serial:console: ready", "run primes\n"),
+                (re.compile(r"\d+ primes up to \d+"), NMI),
+                (CRASH_REPORT, STOP)))
     for cpu in ("qemu64", "max"):
         case(f"drawing, {cpu}", kernel, "exit=qemu", EXIT_SUCCESS,
              ["[user ] init: drawing test passed", "[user ] display: ready, 1280 x 800",
               "init finished", READY], cpu=cpu, archive=binaries.drawing_archive(),
              steps=DRAWING_SESSION)
     case("a program that draws at the console", kernel, "exit=qemu", EXIT_SUCCESS, HEALTHY,
-         steps=(("serial:console: ready", "draw mandelbrot\n"), (shows_mandelbrot, "\x03"),
-                ("\ndone\n^C\nmandelbrot was stopped\n> _", "run mandelbrot\n"),
+         # What is typed into its window does not reach the console.
+         steps=(("serial:console: ready", "draw mandelbrot\n"), (shows_mandelbrot, "exit\n\x0E"),
+                ("\nstarted mandelbrot, 'stop mandelbrot' ends it\nmandelbrot: done\n> _",
+                 "programs\n"),
+                ("> programs\n  mandelbrot\n> _", "stop mandelbrot\n"),
+                ("\nmandelbrot was stopped\n> _", "run mandelbrot\n"),
                 ("so use 'draw mandelbrot'\nmandelbrot ended\n> _", "draw\n"),
                 ("use it like this: draw PROGRAM\n> _", "draw nothing\n"),
-                ("there is nothing with that name\n> _", "draw echo\n"),
-                ("running echo, Ctrl+C stops it\n", "\x03"),
-                ("echo was stopped\n> _", "exit\n")))
+                ("there is nothing with that name\n> _", "programs\n"),
+                ("> programs\nnone\n> _", "stop paint\n"),
+                ("paint is not running\n> _", "draw primes\n"),
+                # Its lines come above the one that is being typed.
+                (re.compile(r"\nprimes: \d+ primes up to \d+\n"), "stop primes"),
+                (re.compile(r"\nprimes: \d+ primes up to \d+\n> stop primes_$"), "\n"),
+                ("\nprimes was stopped\n> _", "draw echo\n"),
+                # Ends with the console.
+                (re.compile(r"started echo, 'stop echo' ends it\n(echo:\n)?> _$"), "exit\n")))
+    for cpu in ("qemu64", "max"):
+        case(f"windows, {cpu}", kernel, "exit=qemu", EXIT_SUCCESS,
+             ["[user ] init: window test passed", "init finished", READY],
+             cpu=cpu, archive=binaries.windows_archive(), steps=WINDOW_SESSION)
     for cpu in ("qemu64,-x2apic", "max"):
         case(f"pointing, {cpu}", kernel, "exit=qemu", EXIT_SUCCESS,
              ["mouse: ready", "[user ] init: pointing test passed", "init finished", READY],
              cpu=cpu, archive=binaries.pointing_archive(), steps=POINTING_SESSION)
     case("painting with the mouse", kernel, "exit=qemu", EXIT_SUCCESS, HEALTHY,
          steps=(("serial:console: ready", "draw paint\n"),
-                (shows((320, 240, 960, 600, PAPER), (320, 200, 426, 240, INK),
-                       (426, 200, 532, 232, CHERRY), (426, 232, 960, 240, INK)),
-                 mouse("left", (100, 0), "-left", (0, 50))),
-                (shows_pointer(740, 450, (638, 398, 743, 403, INK), (638, 403, 740, 440, PAPER)),
+                (shows((348, 281, 988, 641, PAPER), (348, 241, 454, 281, INK),
+                       (454, 241, 560, 273, CHERRY), (454, 273, 988, 281, INK)),
+                 mouse((28, 41), "left", (100, 0), "-left", (0, 50))),
+                (shows_pointer(768, 491, (666, 439, 771, 444, INK), (666, 444, 768, 481, PAPER)),
                  # Picks another color, paints out of the picture, and wipes.
                  mouse((-260, -230), "left", "-left", (0, 280), "left", (-400, 0), "-left",
                        (580, -100), "right", (30, 0), "-right", (0, 150))),
-                (shows_pointer(690, 550, (320, 498, 483, 503, CHERRY), (426, 232, 960, 240, CHERRY),
-                               (0, 498, 320, 503, BACKGROUND), (638, 398, 651, 403, INK),
-                               (651, 398, 700, 403, PAPER), (700, 398, 743, 403, INK)), "\x03"),
-                ("paint was stopped\n> _", "run paint\n"),
+                (shows_pointer(718, 591, (348, 539, 511, 544, CHERRY), (454, 273, 988, 281, CHERRY),
+                               (666, 439, 679, 444, INK), (679, 439, 728, 444, PAPER),
+                               (728, 439, 771, 444, INK)), "\x0E"),
+                # Closed with its cross, which is behind the console now.
+                ("\nstarted paint, 'stop paint' ends it\n> _", "\x0E"),
+                (title_is(346, 213, "paint"), mouse((258, -364), "left", "-left")),
+                ("\npaint ended\n> _", "run paint\n"),
                 ("so use 'draw paint'\npaint ended\n> _", "exit\n")))
     case("a crash report replaces a picture", kernel, "", None,
          ["FATAL EXCEPTION 2", "system halted"],
          steps=(("serial:console: ready", "draw mandelbrot\n"), (shows_mandelbrot, NMI),
-                ("\n[error] cpu: FATAL EXCEPTION 2", STOP)))
-    case("console without a keyboard", kernel, "exit=qemu", EXIT_SUCCESS,
-         ["keyboard: not available", "mouse: not available",
-          "[user ] display: ready, 1280 x 800", "there is no screen or no keyboard",
-          "the console ended: Exited(2)", "init finished", READY], machine="q35,i8042=off", steps=())
+                (CRASH_REPORT, STOP)))
+    case("console without a keyboard or a mouse", kernel, "", None,
+         ["keyboard: not available", "mouse: not available", "[user ] display: there is no keyboard",
+          "console: ready"], machine="q35,i8042=off",
+         steps=(("Type 'help' for the commands.\n> _", STOP),))
     case("console on a small screen", kernel, "exit=qemu", EXIT_SUCCESS,
          ["framebuffer 800x600", "init finished", READY],
          devices=("-vga", "none", "-device", "VGA,xres=800,yres=600"),
          steps=(("serial:console: ready", "show welcome.txt\n"),
                 ("Welcome to Ynot OS. A program outside the kernel", "draw mandelbrot\n"),
-                (shows_mandelbrot, "\x03"), ("mandelbrot was stopped\n> _", "exit\n")))
+                (shows_mandelbrot, "\x0Estop mandelbrot\n"),
+                ("mandelbrot was stopped\n> _", "exit\n")))
     case("console without a display service", kernel, "exit=qemu", EXIT_SUCCESS,
          ["the display service could not be loaded", "init finished", READY],
          disk=system_volume(binaries, display=b"not a program"),
@@ -855,7 +951,9 @@ def boot_tests(repeat: int, only: str = "", clean: Binaries | None = None) -> No
     # The other side is QEMU's, so both agree on the protocols.
     case("using the network at the console", kernel, "exit=qemu", EXIT_SUCCESS, HEALTHY,
          devices=NETWORK_CARD,
-         steps=(("serial:network: address 10.0.2.15/24", "network\n"),
+         steps=(("serial:network: address 10.0.2.15/24", ""),
+                # Either can be first.
+                ("for the commands.\n> _", "network\n"),
                 ("address    10.0.2.15/24\ngateway    10.0.2.2\nhardware   52:54:00:12:34:56\n> _",
                  "ping 10.0.2.2\n"),
                 (re.compile(r"(10\.0\.2\.2 replied [^\n]* ms\n){3}> _"), "ping 10.0.2.77\n"),
@@ -1014,28 +1112,51 @@ def write_name(monitor: "Monitor") -> None:
     mouse(*actions)(monitor)
 
 
-def snapshot(folder: Path) -> None:
-    """Boots the release image and captures its real screen and serial log."""
+def snapshot(folder: Path, scene: str) -> None:
+    """Boots the system and captures its real screen and serial log. Only the
+    session shows the image that is released."""
     image, binaries = release_image()
     # Taken before the evidence itself makes the working tree look modified.
     details = {**build_identity(binaries), "cpu": "max", "memory": "256M",
                "devices": "virtio disk with the system volume, virtio network card"}
-    folder.mkdir(parents=True, exist_ok=True)
-    picture = folder.resolve() / "screen.png"
-    picture.unlink(missing_ok=True)
-    steps = (("serial:network: address", "help\n"), ("Ctrl+C             stop", "list\n"),
+    steps = (("serial:network: address", ""), ("for the commands.\n> _", "help\n"),
+             ("Ctrl+C             stop", "list\n"),
              ("83 bytes\n> _", "show welcome.txt\n"), ("Welcome to Ynot OS.", "network\n"),
              ("hardware ", "ping 10.0.2.2\n"),
              (re.compile(r"(10\.0\.2\.2 replied [^\n]*\n){3}> _"), "run primes\n"),
              (re.compile(r"\d+ primes up to \d+"), "\x03"),
-             ("primes was stopped\n> _", "draw paint\n"),
-             (shows((320, 240, 960, 600, PAPER)), write_name),
+             # Moves the console to the top left, with the mouse on its title.
+             ("primes was stopped\n> _", mouse((0, -309), "left", (-3000, -3000), "-left")),
+             (title_is(0, 0, "console"), "draw mandelbrot\n"),
+             (shows_mandelbrot, mouse((500, 227), "left", (3000, -3000), "-left")),
+             (title_is(636, 0, "mandelbrot"), "\x0Edraw paint\n"),
+             (shows((376, 309, 1016, 669, PAPER)),
+              mouse((-779, 255), "left", (3000, 3000), "-left", (-321, -201))),
+             (title_is(636, 370, "paint"), write_name),
              # Where the last stroke ends, and the end of its color.
-             (shows_pointer(320 + 540, 200 + 280, (818, 320, 823, 470, BLUE_PAINT)), STOP))
-    _, log = boot(image.read_bytes(), "max", "256M", disk=system_volume(binaries), steps=steps,
+             (shows_pointer(638 + 540, 398 + 280, (1136, 518, 1141, 668, BLUE_PAINT)), STOP))
+    data = image.read_bytes()
+    if scene == "crash":
+        # A real fault, which only this kernel can be asked for.
+        faulty = build_kernel(ROOT / "target" / "fault-injection", faults=True)
+        details |= {"configuration": "release, with fault injection: fault=null-read",
+                    "kernel_sha256": hashlib.sha256(faulty).hexdigest()}
+        data = make_image(binaries.loader, faulty, binaries.archive(), "fault=null-read")
+        # The fault waits until the console has ended.
+        steps = (("serial:console: ready", "exit\n"), ("system halted", STOP))
+    elif scene == "isolation":
+        archive = binaries.test_archive()
+        details |= {"configuration": "release kernel, with hostile test programs",
+                    "programs_sha256": hashlib.sha256(archive).hexdigest()}
+        data = make_image(binaries.loader, binaries.kernel, archive, "")
+        steps = (("serial:init finished", STOP),)
+    folder.mkdir(parents=True, exist_ok=True)
+    picture = folder.resolve() / "screen.png"
+    picture.unlink(missing_ok=True)
+    _, log = boot(data, "max", "256M", disk=system_volume(binaries), steps=steps,
                   capture=picture, devices=NETWORK_CARD)
     if not picture.exists():
-        raise ToolError("the console session did not finish:\n" + log)
+        raise ToolError("the scene did not finish:\n" + log)
     log, _, _ = log.partition("--- screen ---")
     (folder / "serial.log").write_text(log[log.index("ynot-loader"):], encoding="utf-8",
                                        newline="\n")
@@ -1057,6 +1178,8 @@ def check() -> None:
     run_cargo("clippy", "--locked", "-p", "ynot-programs", "-p", "ynot-user", "--target",
               KERNEL_TARGET, *strict)
     run_cargo("test", "--locked")
+    print("$ tools/assets.py check", flush=True)
+    assets.check()
 
 
 def reproducible() -> Binaries:
@@ -1071,7 +1194,7 @@ def reproducible() -> Binaries:
             image += binaries.hardware_archive() + binaries.storage_archive()
             image += binaries.stopping_archive() + binaries.network_archive()
             image += binaries.sharing_archive() + binaries.drawing_archive()
-            image += binaries.pointing_archive()
+            image += binaries.pointing_archive() + binaries.windows_archive()
             digests.append(hashlib.sha256(image).hexdigest())
     if digests[0] != digests[1]:
         raise ToolError(f"builds differ: {digests[0]} and {digests[1]}")
@@ -1090,6 +1213,9 @@ def main() -> None:
     tests.add_argument("--only", default="", help="run only tests whose name contains this text")
     capture = commands.add_parser("snapshot", help="capture a real screenshot and serial log")
     capture.add_argument("folder", type=Path)
+    capture.add_argument("--scene", choices=("session", "crash", "isolation"), default="session",
+                         help="what to show: windows and the console, a kernel crash report, or "
+                              "hostile programs (default session)")
     commands.add_parser("repro", help="verify that builds are reproducible")
     commands.add_parser("ci", help="check, repro and boot-test")
     args = parser.parse_args()
@@ -1106,7 +1232,7 @@ def main() -> None:
     elif args.command == "boot-test":
         boot_tests(args.repeat, args.only)
     elif args.command == "snapshot":
-        snapshot(args.folder)
+        snapshot(args.folder, args.scene)
     elif args.command == "repro":
         reproducible()
     elif args.command == "ci":

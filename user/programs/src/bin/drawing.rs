@@ -4,14 +4,15 @@
 #![no_std]
 #![no_main]
 
+use ynot_programs::{no_device, start_display};
 use ynot_user::abi::Error;
 use ynot_user::abi::ExitStatus::Exited;
 use ynot_user::abi::devices::init;
-use ynot_user::abi::display::{CONNECT, DisplayError, Rect};
+use ynot_user::abi::display::{DisplayError, Rect};
 use ynot_user::devices::read_key;
 use ynot_user::display::{Picture, connect, give_picture, hide, screen_size, show};
 use ynot_user::memory::create;
-use ynot_user::{Handle, channel, close, print, receive, send, send_handle, start, wait};
+use ynot_user::{Handle, channel, close, print, receive, send, send_handle, wait};
 
 ynot_user::program!(main);
 
@@ -27,7 +28,7 @@ fn main(launcher: Option<Handle>) -> u32 {
         return 1;
     };
     let device = Handle(init::DISPLAY);
-    match check_driver(device).and_then(|()| check_service(launcher, device)) {
+    match check_driver(device).and_then(|()| check_service(launcher)) {
         Ok(()) => {
             print!("drawing test passed");
             0
@@ -142,24 +143,23 @@ fn check_driver(device: Handle) -> Outcome {
 }
 
 fn picture(service: Handle, width: u32, height: u32, color: u32) -> Result<Picture, &'static str> {
-    let display = connect(service).map_err(|_| "not connected")?;
+    let display = connect(service, "picture", false).map_err(|_| "not connected")?;
     let picture = Picture::new(display, width, height).map_err(|_| "a picture was refused")?;
     picture.fill(rect(0, 0, width, height), color);
     picture.show_all().map_err(|_| "a picture was not shown")?;
     Ok(picture)
 }
 
-fn check_service(launcher: Handle, device: Handle) -> Outcome {
-    let (service, theirs) = channel().map_err(|_| "no channel")?;
-    let process = start(launcher, "display", Some(theirs)).map_err(|_| "no service")?;
-    for device in [device, Handle(init::MOUSE)] {
-        send_handle(service, b"", device).map_err(|_| "no service")?;
-    }
+fn check_service(launcher: Handle) -> Outcome {
+    let (service, process) = start_display(launcher, Handle(init::MOUSE), no_device()?)?;
 
-    let display = connect(service).map_err(|_| "not connected")?;
+    let display = connect(service, "picture", false).map_err(|_| "not connected")?;
     let (width, height) = screen_size(display).map_err(|_| "no size")?;
     check(raw(service, b"x")? == 1, "nonsense connected")?;
-    check(raw(display, &CONNECT)? == 1, "a client connected others")?;
+    check(
+        raw(display, b"\x09\x00a")? == 1,
+        "a client connected others",
+    )?;
     check_nonsense(display)?;
     let (memory, _) = create(100 * 100).map_err(|_| "no memory")?;
     for (width, height) in
@@ -206,10 +206,10 @@ fn check_service(launcher: Handle, device: Handle) -> Outcome {
 fn check_clients(service: Handle, display: Handle) -> Outcome {
     let mut clients = [display; 15];
     for client in &mut clients {
-        *client = connect(service).map_err(|_| "too few clients")?;
+        *client = connect(service, "picture", false).map_err(|_| "too few clients")?;
     }
     check(
-        connect(service) == Err(DisplayError::TooMany),
+        connect(service, "picture", false) == Err(DisplayError::TooMany),
         "too many clients",
     )?;
     let rude = clients[0];
@@ -223,6 +223,6 @@ fn check_clients(service: Handle, display: Handle) -> Outcome {
         close(client).map_err(|_| "not closed")?;
     }
     screen_size(display).map_err(|_| "no size")?;
-    let again = connect(service).map_err(|_| "no client could follow")?;
+    let again = connect(service, "picture", false).map_err(|_| "no client could follow")?;
     close(again).map_err(|_| "not closed")
 }

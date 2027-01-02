@@ -53,8 +53,8 @@ impl Screen {
         match request {
             // Answered by the caller.
             DisplayRequest::Size => None,
-            // The driver has no pointer.
-            DisplayRequest::Pointer => None,
+            // The driver has no events.
+            DisplayRequest::Events => None,
             DisplayRequest::Picture { width, height } => {
                 let Some(Object::Memory { memory, .. }) = object else {
                     return None;

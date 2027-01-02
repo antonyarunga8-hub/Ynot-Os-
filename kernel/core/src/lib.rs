@@ -9,8 +9,6 @@ pub mod acpi;
 pub mod archive;
 pub mod channel;
 pub mod cmdline;
-pub mod console;
-mod font;
 pub mod frames;
 pub mod handles;
 pub mod heap;

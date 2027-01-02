@@ -51,6 +51,11 @@ impl LineEditor {
         self.length = 0;
     }
 
+    /// Keys that are released from now on are not reported here.
+    pub fn let_go(&mut self) {
+        self.control = [false; 2];
+    }
+
     pub fn feed(&mut self, key: KeyEvent) -> Action {
         if key.code == CONTROL {
             self.control[key.extended as usize] = key.pressed;
@@ -94,8 +99,12 @@ pub enum Command<'a> {
     List(&'a str),
     Show(&'a str),
     Run(&'a str),
-    /// As `Run`, and the program may show a picture.
+    /// Starts a program that may show a window, without waiting for it.
     Draw(&'a str),
+    /// Ends a program that `Draw` started.
+    Stop(&'a str),
+    /// Lists those programs.
+    Programs,
     Network,
     Ping(Ipv4Addr),
     Clear,
@@ -126,6 +135,8 @@ impl<'a> Command<'a> {
             ("show", false) => Self::Show(path(argument)),
             ("run", false) => Self::Run(argument),
             ("draw", false) => Self::Draw(argument),
+            ("stop", false) => Self::Stop(argument),
+            ("programs", true) => Self::Programs,
             ("network", true) => Self::Network,
             ("ping", _) => match argument.parse() {
                 Ok(address) => Self::Ping(address),
@@ -137,6 +148,8 @@ impl<'a> Command<'a> {
             ("run", true) => Self::Usage("run PROGRAM"),
             ("help", false) => Self::Usage("help"),
             ("draw", true) => Self::Usage("draw PROGRAM"),
+            ("stop", true) => Self::Usage("stop PROGRAM"),
+            ("programs", false) => Self::Usage("programs"),
             ("network", false) => Self::Usage("network"),
             ("clear", false) => Self::Usage("clear"),
             ("exit", false) => Self::Usage("exit"),
@@ -247,6 +260,10 @@ mod tests {
             ("run", Usage("run PROGRAM")),
             ("draw mandelbrot", Draw("mandelbrot")),
             ("draw", Usage("draw PROGRAM")),
+            ("stop paint", Stop("paint")),
+            ("stop", Usage("stop PROGRAM")),
+            ("programs", Programs),
+            ("programs x", Usage("programs")),
             ("exit now", Usage("exit")),
             ("network", Network),
             ("ping 10.0.2.2", Ping(Ipv4Addr::new(10, 0, 2, 2))),

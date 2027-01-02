@@ -11,6 +11,7 @@ ynot-console.workspace = true
 ynot-display.workspace = true
 ynot-fs.workspace = true
 ynot-net.workspace = true
+ynot-text.workspace = true
 ynot-user.workspace = true
 
 [lints]

@@ -4,7 +4,8 @@ Tests run the actual operating system. Compiling is not evidence that something 
 
 | Level | What it covers | Where |
 |---|---|---|
-| Unit | Portable logic, on the host | `abi`, `boot/protocol`, `boot/elf`, `kernel/core`, `kernel/arch/x86_64/paging`, `user/console`, `user/display`, `user/fs`, `user/net` |
+| Documents | Links and headings in every document; that each image is whole, and not there twice; that logo files match their drawing; and that each picture in the archive matches its original | `tools/assets.py` |
+| Unit | Portable logic, on the host | `abi`, `boot/protocol`, `boot/elf`, `kernel/core`, `kernel/arch/x86_64/paging`, `text`, `user/console`, `user/display`, `user/fs`, `user/net` |
 | Randomised | Corrupted kernel headers, program archives and ACPI tables; network frames; every pair of keyboard bytes; a volume with each of its bytes changed in turn; the frame allocator, page tables, heap and scheduling policy under random use | Same crates |
 | Boot | The release kernel, repeated, with minimal and full CPU features, both APIC modes, RAM above 4 GiB, an older chipset, and devices behind a PCI bridge | `tools/ynot.py boot-test` |
 | Fault injection | Twenty deliberate faults, each of which must be stopped and reported | Same |
@@ -20,6 +21,7 @@ Tests run the actual operating system. Compiling is not evidence that something 
 | Console | A whole session at an emulated keyboard: every command, mistakes, Ctrl+C on a waiting and on a busy program, and programs that crash, flood the screen or try to erase it. What the screen shows is read from its pixels. Also on a small screen, without a keyboard, without a screen, and with a kernel crash | Same |
 | Display | Pictures in front of each other, changed in part, and removed; text that is written while covered; and an [attack](SECURITY_ARCHITECTURE.md#display). Both interrupt modes. Separately, a program that draws from the console, whose pixels are calculated again in Python, on two screen sizes, during a kernel crash, without a screen, and without the display service | Same |
 | Mouse | Movements that must add up exactly, clicks in order, and far more of both than anyone reads. Through the display service: entering, leaving, dragging, pictures that come and go below the pointer, and clients that break the rules. Both interrupt modes. Separately, a painting whose pixels are compared, and a machine without the controller | Same |
+| Windows | Frames and titles, read from the pixels; keys, clicks, Alt+Tab, moving and closing; programs that try to take the keyboard back; and several programs at the console, which write while a line is being typed. Both interrupt modes | Same |
 | Loader rejection | Truncated and invalid kernels | Same |
 | Reproducibility | Two builds in different directories give identical images | `tools/ynot.py repro` |
 
@@ -49,6 +51,7 @@ The mouse was checked by eighteen breakages: six of the driver (direction, dropp
 
 ## Not covered yet
 
+- Breaking the code for windows on purpose, as was done for the parts above, to see whether the tests notice.
 - Screens whose pixels are stored red first. QEMU only offers blue first.
 - Drivers and speed of real graphics cards.
 

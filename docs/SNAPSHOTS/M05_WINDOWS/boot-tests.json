@@ -1,0 +1,436 @@
+{
+  "note": "Separate runs of the tests that concern windows, in order. The full set has not been run on this build.",
+  "runs": [
+    {
+      "captured": "2027-01-01T15:37:25+00:00",
+      "commit": "df0befbb0b2ab4f0092d9cdffcf908cdcb4285e6",
+      "loader_sha256": "8c1fae27d0b1f6a4db53498524c440292d4c963259043e6630c09aa589717e6f",
+      "kernel_sha256": "312b5f5860fc9e2c47a5538a9f62b3d93217c97118266147e0bb78f2ed71ebe9",
+      "programs_sha256": "6e80282a60f9dc17f19fcf1cbb4ac304b99d6708082f9069f99385376a027c9f",
+      "volume_sha256": "5d2050722e4c45e23a5dcd233b6ee69df0d18650eeb126c411945add54eac4dd",
+      "configuration": "release",
+      "target": "x86-64 UEFI",
+      "emulator": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+      "host": "Windows",
+      "only": "windows, ",
+      "results": [
+        {
+          "name": "windows, qemu64",
+          "passed": true,
+          "status": 33,
+          "expected": 33,
+          "missing": [],
+          "cpu": "qemu64",
+          "memory": "256M",
+          "machine": "q35",
+          "seconds": 65.2,
+          "log": "windows-qemu64.log"
+        },
+        {
+          "name": "windows, max",
+          "passed": true,
+          "status": 33,
+          "expected": 33,
+          "missing": [],
+          "cpu": "max",
+          "memory": "256M",
+          "machine": "q35",
+          "seconds": 51.8,
+          "log": "windows-max.log"
+        }
+      ]
+    },
+    {
+      "captured": "2027-01-01T15:39:31+00:00",
+      "commit": "df0befbb0b2ab4f0092d9cdffcf908cdcb4285e6",
+      "loader_sha256": "8c1fae27d0b1f6a4db53498524c440292d4c963259043e6630c09aa589717e6f",
+      "kernel_sha256": "312b5f5860fc9e2c47a5538a9f62b3d93217c97118266147e0bb78f2ed71ebe9",
+      "programs_sha256": "6e80282a60f9dc17f19fcf1cbb4ac304b99d6708082f9069f99385376a027c9f",
+      "volume_sha256": "5d2050722e4c45e23a5dcd233b6ee69df0d18650eeb126c411945add54eac4dd",
+      "configuration": "release",
+      "target": "x86-64 UEFI",
+      "emulator": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+      "host": "Windows",
+      "only": "pointing",
+      "results": [
+        {
+          "name": "pointing, qemu64,-x2apic",
+          "passed": true,
+          "status": 33,
+          "expected": 33,
+          "missing": [],
+          "cpu": "qemu64,-x2apic",
+          "memory": "256M",
+          "machine": "q35",
+          "seconds": 47.5,
+          "log": "pointing-qemu64-x2apic.log"
+        },
+        {
+          "name": "pointing, max",
+          "passed": true,
+          "status": 33,
+          "expected": 33,
+          "missing": [],
+          "cpu": "max",
+          "memory": "256M",
+          "machine": "q35",
+          "seconds": 49.3,
+          "log": "pointing-max.log"
+        }
+      ]
+    },
+    {
+      "captured": "2027-01-01T15:41:35+00:00",
+      "commit": "df0befbb0b2ab4f0092d9cdffcf908cdcb4285e6",
+      "loader_sha256": "8c1fae27d0b1f6a4db53498524c440292d4c963259043e6630c09aa589717e6f",
+      "kernel_sha256": "312b5f5860fc9e2c47a5538a9f62b3d93217c97118266147e0bb78f2ed71ebe9",
+      "programs_sha256": "6e80282a60f9dc17f19fcf1cbb4ac304b99d6708082f9069f99385376a027c9f",
+      "volume_sha256": "5d2050722e4c45e23a5dcd233b6ee69df0d18650eeb126c411945add54eac4dd",
+      "configuration": "release",
+      "target": "x86-64 UEFI",
+      "emulator": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+      "host": "Windows",
+      "only": "drawing",
+      "results": [
+        {
+          "name": "drawing, qemu64",
+          "passed": true,
+          "status": 33,
+          "expected": 33,
+          "missing": [],
+          "cpu": "qemu64",
+          "memory": "256M",
+          "machine": "q35",
+          "seconds": 55.9,
+          "log": "drawing-qemu64.log"
+        },
+        {
+          "name": "drawing, max",
+          "passed": true,
+          "status": 33,
+          "expected": 33,
+          "missing": [],
+          "cpu": "max",
+          "memory": "256M",
+          "machine": "q35",
+          "seconds": 31.9,
+          "log": "drawing-max.log"
+        }
+      ]
+    },
+    {
+      "captured": "2027-01-01T16:07:47+00:00",
+      "commit": "df0befbb0b2ab4f0092d9cdffcf908cdcb4285e6",
+      "loader_sha256": "8c1fae27d0b1f6a4db53498524c440292d4c963259043e6630c09aa589717e6f",
+      "kernel_sha256": "312b5f5860fc9e2c47a5538a9f62b3d93217c97118266147e0bb78f2ed71ebe9",
+      "programs_sha256": "6e80282a60f9dc17f19fcf1cbb4ac304b99d6708082f9069f99385376a027c9f",
+      "volume_sha256": "5d2050722e4c45e23a5dcd233b6ee69df0d18650eeb126c411945add54eac4dd",
+      "configuration": "release",
+      "target": "x86-64 UEFI",
+      "emulator": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+      "host": "Windows",
+      "only": "console",
+      "results": [
+        {
+          "name": "using the console while the disk stops answering",
+          "passed": true,
+          "status": 33,
+          "expected": 33,
+          "missing": [],
+          "cpu": "qemu64",
+          "memory": "256M",
+          "machine": "q35",
+          "seconds": 67.7,
+          "log": "using-the-console-while-the-disk-stops-answering.log"
+        },
+        {
+          "name": "using the console, qemu64",
+          "passed": true,
+          "status": 33,
+          "expected": 33,
+          "missing": [],
+          "cpu": "qemu64",
+          "memory": "256M",
+          "machine": "q35",
+          "seconds": 138.6,
+          "log": "using-the-console-qemu64.log"
+        },
+        {
+          "name": "using the console, max",
+          "passed": true,
+          "status": 33,
+          "expected": 33,
+          "missing": [],
+          "cpu": "max",
+          "memory": "256M",
+          "machine": "q35",
+          "seconds": 223.3,
+          "log": "using-the-console-max.log"
+        },
+        {
+          "name": "the log returns to the screen after the console",
+          "passed": true,
+          "status": null,
+          "expected": null,
+          "missing": [],
+          "cpu": "qemu64",
+          "memory": "256M",
+          "machine": "q35",
+          "seconds": 87.0,
+          "log": "the-log-returns-to-the-screen-after-the-console.log"
+        },
+        {
+          "name": "a crash report replaces the console",
+          "passed": true,
+          "status": null,
+          "expected": null,
+          "missing": [],
+          "cpu": "qemu64",
+          "memory": "256M",
+          "machine": "q35",
+          "seconds": 99.1,
+          "log": "a-crash-report-replaces-the-console.log"
+        },
+        {
+          "name": "a program that draws at the console",
+          "passed": true,
+          "status": 33,
+          "expected": 33,
+          "missing": [],
+          "cpu": "qemu64",
+          "memory": "256M",
+          "machine": "q35",
+          "seconds": 210.6,
+          "log": "a-program-that-draws-at-the-console.log"
+        },
+        {
+          "name": "console without a keyboard or a mouse",
+          "passed": true,
+          "status": null,
+          "expected": null,
+          "missing": [],
+          "cpu": "qemu64",
+          "memory": "256M",
+          "machine": "q35,i8042=off",
+          "seconds": 102.6,
+          "log": "console-without-a-keyboard-or-a-mouse.log"
+        },
+        {
+          "name": "console on a small screen",
+          "passed": true,
+          "status": 33,
+          "expected": 33,
+          "missing": [],
+          "cpu": "qemu64",
+          "memory": "256M",
+          "machine": "q35",
+          "seconds": 64.3,
+          "log": "console-on-a-small-screen.log"
+        },
+        {
+          "name": "console without a display service",
+          "passed": true,
+          "status": 33,
+          "expected": 33,
+          "missing": [],
+          "cpu": "qemu64",
+          "memory": "256M",
+          "machine": "q35",
+          "seconds": 96.1,
+          "log": "console-without-a-display-service.log"
+        },
+        {
+          "name": "console without a screen",
+          "passed": true,
+          "status": 33,
+          "expected": 33,
+          "missing": [],
+          "cpu": "qemu64",
+          "memory": "256M",
+          "machine": "q35",
+          "seconds": 76.6,
+          "log": "console-without-a-screen.log"
+        },
+        {
+          "name": "using the network at the console",
+          "passed": false,
+          "status": null,
+          "expected": 33,
+          "missing": [
+            "init finished",
+            "boot: boot sequence complete"
+          ],
+          "cpu": "qemu64",
+          "memory": "256M",
+          "machine": "q35",
+          "seconds": 250.0,
+          "log": "using-the-network-at-the-console.log"
+        },
+        {
+          "name": "console on a silent network",
+          "passed": true,
+          "status": 33,
+          "expected": 33,
+          "missing": [],
+          "cpu": "qemu64",
+          "memory": "256M",
+          "machine": "q35",
+          "seconds": 95.8,
+          "log": "console-on-a-silent-network.log"
+        }
+      ]
+    },
+    {
+      "captured": "2027-01-01T16:11:42+00:00",
+      "commit": "df0befbb0b2ab4f0092d9cdffcf908cdcb4285e6",
+      "loader_sha256": "8c1fae27d0b1f6a4db53498524c440292d4c963259043e6630c09aa589717e6f",
+      "kernel_sha256": "312b5f5860fc9e2c47a5538a9f62b3d93217c97118266147e0bb78f2ed71ebe9",
+      "programs_sha256": "6e80282a60f9dc17f19fcf1cbb4ac304b99d6708082f9069f99385376a027c9f",
+      "volume_sha256": "5d2050722e4c45e23a5dcd233b6ee69df0d18650eeb126c411945add54eac4dd",
+      "configuration": "release",
+      "target": "x86-64 UEFI",
+      "emulator": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+      "host": "Windows",
+      "only": "draws",
+      "results": [
+        {
+          "name": "a program that draws at the console",
+          "passed": true,
+          "status": 33,
+          "expected": 33,
+          "missing": [],
+          "cpu": "qemu64",
+          "memory": "256M",
+          "machine": "q35",
+          "seconds": 163.4,
+          "log": "a-program-that-draws-at-the-console.log"
+        }
+      ]
+    },
+    {
+      "captured": "2027-01-01T16:18:32+00:00",
+      "commit": "5b820da09c572353b75aaba853987dc65050fd9e",
+      "loader_sha256": "8c1fae27d0b1f6a4db53498524c440292d4c963259043e6630c09aa589717e6f",
+      "kernel_sha256": "312b5f5860fc9e2c47a5538a9f62b3d93217c97118266147e0bb78f2ed71ebe9",
+      "programs_sha256": "6e80282a60f9dc17f19fcf1cbb4ac304b99d6708082f9069f99385376a027c9f",
+      "volume_sha256": "5d2050722e4c45e23a5dcd233b6ee69df0d18650eeb126c411945add54eac4dd",
+      "configuration": "release",
+      "target": "x86-64 UEFI",
+      "emulator": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+      "host": "Windows",
+      "only": "replaces a picture",
+      "results": [
+        {
+          "name": "a crash report replaces a picture",
+          "passed": false,
+          "status": null,
+          "expected": null,
+          "missing": [
+            "system halted"
+          ],
+          "cpu": "qemu64",
+          "memory": "256M",
+          "machine": "q35",
+          "seconds": 103.3,
+          "log": "a-crash-report-replaces-a-picture.log"
+        }
+      ]
+    },
+    {
+      "captured": "2027-01-01T16:25:09+00:00",
+      "commit": "9daddb6b98c66cdb25c4ebcb6c9f22aab5a49ab8",
+      "loader_sha256": "8c1fae27d0b1f6a4db53498524c440292d4c963259043e6630c09aa589717e6f",
+      "kernel_sha256": "312b5f5860fc9e2c47a5538a9f62b3d93217c97118266147e0bb78f2ed71ebe9",
+      "programs_sha256": "6e80282a60f9dc17f19fcf1cbb4ac304b99d6708082f9069f99385376a027c9f",
+      "volume_sha256": "5d2050722e4c45e23a5dcd233b6ee69df0d18650eeb126c411945add54eac4dd",
+      "configuration": "release",
+      "target": "x86-64 UEFI",
+      "emulator": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+      "host": "Windows",
+      "only": "a crash report",
+      "results": [
+        {
+          "name": "a crash report replaces the console",
+          "passed": false,
+          "status": 3221225477,
+          "expected": null,
+          "missing": [
+            "FATAL EXCEPTION 2",
+            "system halted"
+          ],
+          "cpu": "qemu64",
+          "memory": "256M",
+          "machine": "q35",
+          "seconds": 94.3,
+          "log": "a-crash-report-replaces-the-console.log"
+        },
+        {
+          "name": "a crash report replaces a picture",
+          "passed": true,
+          "status": null,
+          "expected": null,
+          "missing": [],
+          "cpu": "qemu64",
+          "memory": "256M",
+          "machine": "q35",
+          "seconds": 75.3,
+          "log": "a-crash-report-replaces-a-picture.log"
+        }
+      ]
+    },
+    {
+      "captured": "2027-01-01T16:44:16+00:00",
+      "commit": "9daddb6b98c66cdb25c4ebcb6c9f22aab5a49ab8",
+      "loader_sha256": "8c1fae27d0b1f6a4db53498524c440292d4c963259043e6630c09aa589717e6f",
+      "kernel_sha256": "312b5f5860fc9e2c47a5538a9f62b3d93217c97118266147e0bb78f2ed71ebe9",
+      "programs_sha256": "6e80282a60f9dc17f19fcf1cbb4ac304b99d6708082f9069f99385376a027c9f",
+      "volume_sha256": "5d2050722e4c45e23a5dcd233b6ee69df0d18650eeb126c411945add54eac4dd",
+      "configuration": "release",
+      "target": "x86-64 UEFI",
+      "emulator": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+      "host": "Windows",
+      "only": "using the network",
+      "results": [
+        {
+          "name": "using the network at the console",
+          "passed": true,
+          "status": 33,
+          "expected": 33,
+          "missing": [],
+          "cpu": "qemu64",
+          "memory": "256M",
+          "machine": "q35",
+          "seconds": 1092.7,
+          "log": "using-the-network-at-the-console.log"
+        }
+      ]
+    },
+    {
+      "captured": "2027-01-01T16:45:23+00:00",
+      "commit": "9daddb6b98c66cdb25c4ebcb6c9f22aab5a49ab8",
+      "loader_sha256": "8c1fae27d0b1f6a4db53498524c440292d4c963259043e6630c09aa589717e6f",
+      "kernel_sha256": "312b5f5860fc9e2c47a5538a9f62b3d93217c97118266147e0bb78f2ed71ebe9",
+      "programs_sha256": "6e80282a60f9dc17f19fcf1cbb4ac304b99d6708082f9069f99385376a027c9f",
+      "volume_sha256": "5d2050722e4c45e23a5dcd233b6ee69df0d18650eeb126c411945add54eac4dd",
+      "configuration": "release",
+      "target": "x86-64 UEFI",
+      "emulator": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+      "host": "Windows",
+      "only": "replaces the console",
+      "results": [
+        {
+          "name": "a crash report replaces the console",
+          "passed": true,
+          "status": null,
+          "expected": null,
+          "missing": [],
+          "cpu": "qemu64",
+          "memory": "256M",
+          "machine": "q35",
+          "seconds": 24.9,
+          "log": "a-crash-report-replaces-the-console.log"
+        }
+      ]
+    }
+  ]
+}

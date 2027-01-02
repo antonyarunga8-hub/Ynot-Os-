@@ -22,6 +22,7 @@ name = "ynot-display"
 version = "0.1.0"
 dependencies = [
  "ynot-abi",
+ "ynot-text",
 ]
 
 [[package]]
@@ -43,6 +44,7 @@ dependencies = [
  "ynot-boot-protocol",
  "ynot-elf",
  "ynot-kernel-core",
+ "ynot-text",
  "ynot-x86-paging",
 ]
 
@@ -76,7 +78,15 @@ dependencies = [
  "ynot-display",
  "ynot-fs",
  "ynot-net",
+ "ynot-text",
  "ynot-user",
+]
+
+[[package]]
+name = "ynot-text"
+version = "0.1.0"
+dependencies = [
+ "ynot-abi",
 ]
 
 [[package]]

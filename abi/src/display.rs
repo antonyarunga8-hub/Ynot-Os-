@@ -3,6 +3,9 @@
 //! A picture is shared memory that holds one 32-bit pixel, `0x00RRGGBB`, after
 //! the other, row by row, without gaps.
 
+use super::MAX_NAME;
+use super::devices::KeyEvent;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rect {
     pub x: u32,
@@ -51,6 +54,17 @@ impl Rect {
         })
     }
 
+    /// The smallest that holds both. They must be inside some area.
+    pub fn union(&self, other: &Self) -> Self {
+        let (x, y) = (self.x.min(other.x), self.y.min(other.y));
+        Self {
+            x,
+            y,
+            width: (self.x + self.width).max(other.x + other.width) - x,
+            height: (self.y + self.height).max(other.y + other.height) - y,
+        }
+    }
+
     /// This size in the middle of an area, which must be at least as large.
     pub fn centred_in(&self, width: u32, height: u32) -> Self {
         Self {
@@ -88,16 +102,49 @@ impl Rect {
 /// The longest request.
 pub const MAX_REQUEST: usize = 17;
 
-/// Asks for a new channel to the display service, with the right to show one
-/// picture. Only for the channel that the service starts with. The answer
-/// carries the new channel.
-pub const CONNECT: [u8; 1] = [9];
+/// Asks for a new channel to the display service, with the right to one window.
+/// Only for the channel that the service starts with. The answer carries the new
+/// channel.
+///
+/// So a program cannot choose its own title.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Connect<'a> {
+    /// Printable ASCII, and at most [`super::MAX_NAME`] characters.
+    pub title: &'a [u8],
+    /// Whether a person can close the window with the mouse.
+    pub can_close: bool,
+}
+
+impl<'a> Connect<'a> {
+    const KIND: u8 = 9;
+
+    /// Cuts off a title that is too long.
+    pub fn encode(self, buffer: &mut [u8; 2 + MAX_NAME]) -> &[u8] {
+        let length = self.title.len().min(MAX_NAME);
+        buffer[..2].copy_from_slice(&[Self::KIND, self.can_close as u8]);
+        buffer[2..2 + length].copy_from_slice(&self.title[..length]);
+        &buffer[..2 + length]
+    }
+
+    pub fn decode(message: &'a [u8]) -> Option<Self> {
+        let [Self::KIND, can_close @ 0..=1, title @ ..] = message else {
+            return None;
+        };
+        let is_good = (1..=MAX_NAME).contains(&title.len())
+            && title.iter().all(|byte| matches!(byte, b' '..=b'~'));
+        is_good.then_some(Self {
+            title,
+            can_close: *can_close == 1,
+        })
+    }
+}
 
 /// Sent by the display service to the driver, and by clients to the service.
 /// Each gets one answer, which starts with zero or a [`DisplayError`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DisplayRequest {
-    /// Answered with the width and height of the screen.
+    /// Answered with the width and height of the screen, or by the service with
+    /// those of the largest picture that fits into a window.
     Size,
     /// Comes with a handle to shared memory that holds a picture of this size,
     /// which replaces the previous one. A client's appears at once. The driver's
@@ -108,10 +155,10 @@ pub enum DisplayRequest {
     /// Takes the picture off the screen. The driver keeps it for the next
     /// [`Self::Show`], and the service forgets it.
     Hide,
-    /// Only for the service. The answer carries a channel for the mouse pointer:
-    /// each empty message on it is answered with the next [`PointerEvent`], once
-    /// there is one. It replaces the previous channel.
-    Pointer,
+    /// Only for the service. The answer carries a channel for the mouse and the
+    /// keyboard: each empty message on it is answered with the next [`Event`],
+    /// once there is one. It replaces the previous channel.
+    Events,
 }
 
 impl DisplayRequest {
@@ -121,7 +168,7 @@ impl DisplayRequest {
             Self::Picture { width, height } => (1, Rect::of_size(width, height), 17),
             Self::Show(rect) => (2, rect, 17),
             Self::Hide => (3, Rect::of_size(0, 0), 1),
-            Self::Pointer => (4, Rect::of_size(0, 0), 1),
+            Self::Events => (4, Rect::of_size(0, 0), 1),
         };
         buffer[0] = kind;
         buffer[1..].copy_from_slice(&rect.encode());
@@ -143,7 +190,7 @@ impl DisplayRequest {
             },
             (2, rest) => Rect::decode(rest).map(Self::Show),
             (3, []) => Some(Self::Hide),
-            (4, []) => Some(Self::Pointer),
+            (4, []) => Some(Self::Events),
             _ => None,
         }
     }
@@ -164,6 +211,50 @@ pub fn decode_size(answer: &[u8]) -> Option<(u32, u32)> {
     match answer.as_chunks::<4>() {
         ([width, height], []) => Some((number(width), number(height))),
         _ => None,
+    }
+}
+
+/// What a window hears of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Event {
+    Pointer(PointerEvent),
+    /// Only while the window is in front.
+    Key(KeyEvent),
+    /// Whether the window is now in front. If not, it does not hear of keys that
+    /// are released.
+    Focus(bool),
+}
+
+pub const MAX_EVENT: usize = 11;
+
+impl Event {
+    pub fn encode(self, buffer: &mut [u8; MAX_EVENT]) -> &[u8] {
+        let length = match self {
+            Self::Pointer(event) => {
+                buffer[1..].copy_from_slice(&event.encode());
+                buffer[0] = 0;
+                MAX_EVENT
+            }
+            Self::Key(event) => {
+                buffer[1..4].copy_from_slice(&event.encode());
+                buffer[0] = 1;
+                4
+            }
+            Self::Focus(is_front) => {
+                buffer[..2].copy_from_slice(&[2, is_front as u8]);
+                2
+            }
+        };
+        &buffer[..length]
+    }
+
+    pub fn decode(message: &[u8]) -> Option<Self> {
+        match message {
+            [0, rest @ ..] => PointerEvent::decode(rest).map(Self::Pointer),
+            [1, rest @ ..] => KeyEvent::decode(rest).map(Self::Key),
+            [2, is_front @ 0..=1] => Some(Self::Focus(*is_front == 1)),
+            _ => None,
+        }
     }
 }
 
@@ -251,7 +342,7 @@ mod tests {
             },
             DisplayRequest::Show(rect(1, 2, 3, u32::MAX)),
             DisplayRequest::Hide,
-            DisplayRequest::Pointer,
+            DisplayRequest::Events,
         ];
         for request in requests {
             let mut buffer = [0; MAX_REQUEST];
@@ -267,9 +358,58 @@ mod tests {
         assert_eq!(DisplayRequest::decode(&moved), None);
         moved[0] = 5;
         assert_eq!(DisplayRequest::decode(&moved), None);
-        assert_eq!(DisplayRequest::decode(&CONNECT), None);
+        assert_eq!(DisplayRequest::decode(&[9]), None);
         assert_eq!(decode_size(&encode_size(1280, 800)[1..]), Some((1280, 800)));
         assert_eq!(decode_size(&[0; 7]), None);
+    }
+
+    #[test]
+    fn connections_need_a_title_that_can_be_read() {
+        let connect = Connect {
+            title: b"a name",
+            can_close: true,
+        };
+        let mut buffer = [0; 2 + MAX_NAME];
+        assert_eq!(Connect::decode(connect.encode(&mut buffer)), Some(connect));
+        let long = Connect {
+            title: &[b'x'; 99],
+            can_close: false,
+        };
+        let long = Connect::decode(long.encode(&mut buffer)).unwrap();
+        assert_eq!((long.title.len(), long.can_close), (MAX_NAME, false));
+        for bad in [
+            &b"\x09\x01"[..],
+            b"\x09\x02a",
+            b"\x09\x00a\n",
+            b"\x08\x00a",
+            b"",
+        ] {
+            assert_eq!(Connect::decode(bad), None);
+        }
+        let too_long = [&[9, 0][..], &[b'a'; MAX_NAME + 1]].concat();
+        assert_eq!(Connect::decode(&too_long), None);
+    }
+
+    #[test]
+    fn events_round_trip() {
+        let key = KeyEvent {
+            code: 0x1E,
+            extended: false,
+            pressed: true,
+            character: b'a',
+        };
+        for event in [
+            Event::Pointer(PointerEvent::default()),
+            Event::Key(key),
+            Event::Focus(true),
+        ] {
+            let mut buffer = [0; MAX_EVENT];
+            let message = event.encode(&mut buffer);
+            assert_eq!(Event::decode(message), Some(event));
+            assert_eq!(Event::decode(&message[..message.len() - 1]), None);
+        }
+        assert_eq!(Event::decode(&[3, 0]), None);
+        assert_eq!(Event::decode(&[2, 2]), None);
     }
 
     #[test]
@@ -312,6 +452,10 @@ mod tests {
         for a in some() {
             for b in some() {
                 let both = a.intersection(&b);
+                let all = a.union(&b);
+                let holds = |r: &Rect| r.is_empty() || r.intersection(&all) == Some(*r);
+                assert!(holds(&a) && holds(&b));
+                assert!([a.x, b.x].contains(&all.x) && [a.y, b.y].contains(&all.y));
                 for (x, y) in (0..9).flat_map(|x| (0..9).map(move |y| (x, y))) {
                     let expected = has(&a, x, y) && has(&b, x, y);
                     assert_eq!(both.is_some_and(|r| has(&r, x, y)), expected);
