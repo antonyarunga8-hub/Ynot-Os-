@@ -64,7 +64,7 @@ Services are programs that answer messages on a channel. Whoever holds the chann
 | Devices | `abi/src/devices.rs` | Keyboard, mouse, disk sectors, the text screen and network frames, from the kernel's drivers |
 | Files | `abi/src/files.rs` | Open, read and list. Nothing can be written |
 | Network | `abi/src/network.rs` | Status, ping and UDP ports |
-| Display | `abi/src/display.rs` | One window for each channel, with the mouse and the keyboard |
+| Display | `abi/src/display.rs` | One window for each channel, with the mouse and the keyboard, or the background |
 
 ## Planned
 

@@ -130,7 +130,8 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 ### Display service (`user/display`, `user/programs/src/bin/display.rs`)
 
 - An isolated program on the system volume ([ADR 0018](DECISIONS/0018-display.md)). It puts the windows of other programs together into one picture of the whole screen. `init` gives it the display device, and gives the channel to it to the console.
-- A channel that it gives out stands for the right to one window. Up to 16 can be open.
+- A channel that it gives out stands for the right to one window, or to the background. Up to 16 can be open, of which one can be the background.
+- **Invariant:** the background is behind every window, never hears of keys, and can be asked for only on the service's first channel ([ADR 0021](DECISIONS/0021-desktop.md)).
 - **Invariant:** the service draws the frame of every window, and whoever gave the right chose its title. The frame is always entirely on the screen, though other windows can cover it ([ADR 0020](DECISIONS/0020-windows.md)).
 - **Invariant:** it never waits for a client. One that does not read its answers is dropped, and its picture with it.
 - **Invariant:** it checks every size and position before it uses them, and never interprets pixels, because a client can change them at any time.
@@ -140,11 +141,20 @@ The direct map covers at least 4 GiB and at most 512 GiB. Memory beyond that is 
 - **Invariant:** a program hears of the pointer only while it is on that program's picture, or while a button that was pressed there is still held.
 - A program asks for each event of the mouse or the keyboard and gets one answer. Until then, up to 32 are kept: movements replace each other, clicks and keys stay in order, and keys that do not fit are lost.
 
+### Desktop (`user/desktop`, `user/programs/src/bin/desktop.rs`)
+
+- An isolated program on the system volume ([ADR 0021](DECISIONS/0021-desktop.md)). `init` gives it the right to the background, the right to read the list of programs, and a channel to the console. It has nothing else.
+- It draws the background and a tile for each program on the list, up to 16. `user/desktop` calculates the background, and decides what is a click.
+- **Invariant:** it cannot start a program. It sends the console a name, and never waits for it.
+- **Failure:** without it, everything else works. It ends with the console, and `init` stops it if it does not.
+
 ### Console (`user/console`, `user/programs/src/bin/console.rs`)
 
-- An ordinary program on the system volume ([ADR 0014](DECISIONS/0014-text-console.md)). `init` starts it and gives it the launcher, the keyboard, the screen, the root directory, the network and the display. It has a window if there is a display service, and otherwise the text screen.
+- An ordinary program on the system volume ([ADR 0014](DECISIONS/0014-text-console.md)). `init` starts it and gives it the launcher, the keyboard, the screen, the root directory, the network, the display and a channel to the desktop. It has a window if there is a display service, and otherwise the text screen.
 - Up to eight programs run at once. Lines from those that `draw` started appear above the one being typed, with the program's name.
 - **Invariant:** a program that it starts gets one channel, and with `draw` the right to a window. It cannot read files, use the network or see keys meant for others. It ends with the console at the latest.
+- It starts the programs that the desktop asks for, as `draw` does. The line that is being typed stays.
+- **Invariant:** it accepts only names from the desktop, and stops listening after anything else.
 - **Invariant:** text from a program or a file loses its control characters before it is shown.
 - After every line of output it looks at the keyboard, so Ctrl+C works however much a program writes.
 

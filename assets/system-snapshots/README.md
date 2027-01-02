@@ -18,6 +18,7 @@ Pictures of Ynot OS while it runs. Every one was taken from the screen of the em
 | [graphics/ynot-os-first-picture.jpg](graphics/ynot-os-first-picture.jpg) | A program draws the Mandelbrot set | 2026-12-31 | `a8f61e4` | [PNG and details](../../docs/SNAPSHOTS/M05_DISPLAY/) |
 | [graphics/ynot-os-mouse-and-paint.jpg](graphics/ynot-os-mouse-and-paint.jpg) | Painting with the mouse | 2026-12-31 | `306be93` | [PNG and details](../../docs/SNAPSHOTS/M05_MOUSE/) |
 | [graphics/ynot-os-windows.jpg](graphics/ynot-os-windows.jpg) | Three programs in windows | 2027-01-01 | `df0befb` | [PNG and details](../../docs/SNAPSHOTS/M05_WINDOWS/) |
+| [graphics/ynot-os-desktop.jpg](graphics/ynot-os-desktop.jpg) | The desktop, and programs that were started with the mouse | 2027-01-02 | `52db4dd` | [PNG and details](../../docs/SNAPSHOTS/M05_DESKTOP/) |
 | [kernel/ynot-os-crash-report.jpg](kernel/ynot-os-crash-report.jpg) | The crash report after a deliberate read of address zero in the kernel | 2027-01-01 | `c0c47bb` | [PNG and details](../../docs/SNAPSHOTS/M05_CRASH_REPORT/) |
 | [security/ynot-os-isolation-test.jpg](security/ynot-os-isolation-test.jpg) | The end of the test in which hostile programs attack the kernel | 2027-01-01 | `cd7e57e` | [PNG and details](../../docs/SNAPSHOTS/M05_ISOLATION_TEST/) |
 <!-- end of list -->

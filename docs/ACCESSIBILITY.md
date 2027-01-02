@@ -4,7 +4,7 @@
 
 | Need | State | Today |
 |---|---|---|
-| Use without a mouse | In progress | The console and switching windows (Alt+Tab) need only the keyboard. Moving and closing windows need the mouse, but `stop` ends a program |
+| Use without a mouse | In progress | The console and switching windows (Alt+Tab) need only the keyboard. Moving and closing windows and the tiles of the desktop need the mouse, but `stop` and `draw` do the same |
 | Use without a keyboard | Planned | Nothing can be typed or started without one |
 | Readable contrast | Implemented for frames and the console | White text on the titles has a contrast of at least 5 |
 | Larger text | Planned | Text is twice as large on screens that are at least 1000 pixels wide. Nobody can choose it |

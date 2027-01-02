@@ -14,7 +14,7 @@
 
 | Part | Depends on the processor |
 |---|---|
-| `kernel/core`, `text`, `user/fs`, `user/net`, `user/display`, `user/console` | No. They are also tested on the host |
+| `kernel/core`, `text`, `user/fs`, `user/net`, `user/display`, `user/desktop`, `user/console` | No. They are also tested on the host |
 | `abi` | Only how a call is made. The messages do not |
 | `boot/protocol` | The format no, its contents yes |
 | `user/programs` | Not in their source. They are built for one processor |

@@ -4,7 +4,7 @@ Only the lower layers exist today. The right-hand column is the honest state of 
 
 | Layer | Responsibility | State |
 |---|---|---|
-| Experience | Desktop, tablet and mobile shells, accessibility | Not started (M5, M7) |
+| Experience | Desktop, tablet and mobile shells, accessibility | A desktop that starts programs with the mouse (M5). The rest is not started (M7) |
 | Application platform | Runtime, SDK, packages, permissions | Not started (M6) |
 | System services | Files, network, audio, display, input, power, identity | Read-only files, basic networking and a text console (M4), and a display service with windows and a mouse pointer (M5). The rest is not started |
 | Kernel | Memory, scheduling, processes, IPC, drivers | Boot, exceptions, memory management, timer, threads, processes, channels, shared memory, device discovery, keyboard, mouse, disk, network and screen drivers |
@@ -19,7 +19,7 @@ boot/uefi ──uses──► boot/elf
     ├──uses──► boot/protocol ◄──uses── kernel/arch/x86_64 ──uses──► kernel/core
     └──enters at run time──────────────────────►┘ ──uses──► kernel/arch/x86_64/paging, boot/elf
                                                  │
- user/fs, user/net, user/console, user/display ◄── user/programs ──► abi
+ user/fs, user/net, user/console, user/desktop, user/display ◄── user/programs ──► abi
 
  text ◄── kernel/arch/x86_64, user/display, user/programs
 ```

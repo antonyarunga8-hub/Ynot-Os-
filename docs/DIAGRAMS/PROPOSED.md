@@ -3,7 +3,7 @@
 > **Nothing on this page exists, unless it has a solid border.** These are ideas for later milestones, to be discussed. Each needs a decision record before it is built, and may turn out differently. What runs today is in the [current architecture](CURRENT.md).
 
 1. [Applications and SDK](#1-applications-and-sdk): planned, M6
-2. [Desktop](#2-desktop): planned, rest of M5
+2. [Desktop](#2-desktop): the next steps, planned
 3. [Phones and tablets](#3-phones-and-tablets): planned, M7
 4. [Hardware abstraction](#4-hardware-abstraction): planned, M7
 5. [Updates and recovery](#5-updates-and-recovery): planned, M8
@@ -30,14 +30,16 @@ Blocked by writable storage.
 ```mermaid
 flowchart TB
     classDef planned stroke-dasharray: 5 5
-    shell["Desktop: background, list of programs, open windows"]:::planned
+    desktop["Desktop: background, tiles"]
+    bar["Bar with the open windows"]:::planned
     settings[Settings]:::planned
     manager[File manager]:::planned
     console[Console]
     apps[Programs with windows]
     display["Display service: frames, order, focus"]
-    shell -->|starts| console & apps & settings & manager
-    shell & console & apps & settings & manager --> display
+    desktop -->|asks for a program| console
+    console -->|starts| apps & settings & manager
+    desktop & bar & console & apps & settings & manager --> display
 ```
 
 ## 3. Phones and tablets
@@ -46,7 +48,7 @@ flowchart TB
 flowchart TB
     classDef planned stroke-dasharray: 5 5
     subgraph shells["One shell for each kind of device"]
-        desktop[Desktop]:::planned
+        desktop[Desktop]
         tablet[Tablet]:::planned
         phone[Phone]:::planned
     end

@@ -5,7 +5,7 @@ Tests run the actual operating system. Compiling is not evidence that something 
 | Level | What it covers | Where |
 |---|---|---|
 | Documents | Links and headings in every document; that each image is whole, and not there twice; that logo files match their drawing; and that each picture in the archive matches its original | `tools/assets.py` |
-| Unit | Portable logic, on the host | `abi`, `boot/protocol`, `boot/elf`, `kernel/core`, `kernel/arch/x86_64/paging`, `text`, `user/console`, `user/display`, `user/fs`, `user/net` |
+| Unit | Portable logic, on the host | `abi`, `boot/protocol`, `boot/elf`, `kernel/core`, `kernel/arch/x86_64/paging`, `text`, `user/console`, `user/display`, `user/desktop`, `user/fs`, `user/net` |
 | Randomised | Corrupted kernel headers, program archives and ACPI tables; network frames; every pair of keyboard bytes; a volume with each of its bytes changed in turn; the frame allocator, page tables, heap and scheduling policy under random use | Same crates |
 | Boot | The release kernel, repeated, with minimal and full CPU features, both APIC modes, RAM above 4 GiB, an older chipset, and devices behind a PCI bridge | `tools/ynot.py boot-test` |
 | Fault injection | Twenty deliberate faults, each of which must be stopped and reported | Same |
@@ -22,6 +22,7 @@ Tests run the actual operating system. Compiling is not evidence that something 
 | Display | Pictures in front of each other, changed in part, and removed; text that is written while covered; and an [attack](SECURITY_ARCHITECTURE.md#display). Both interrupt modes. Separately, a program that draws from the console, whose pixels are calculated again in Python, on two screen sizes, during a kernel crash, without a screen, and without the display service | Same |
 | Mouse | Movements that must add up exactly, clicks in order, and far more of both than anyone reads. Through the display service: entering, leaving, dragging, pictures that come and go below the pointer, and clients that break the rules. Both interrupt modes. Separately, a painting whose pixels are compared, and a machine without the controller | Same |
 | Windows | Frames and titles, read from the pixels; keys, clicks, Alt+Tab, moving and closing; programs that try to take the keyboard back; and several programs at the console, which write while a line is being typed. Both interrupt modes | Same |
+| Desktop | The background, compared with the original logo; tiles below the pointer; clicks that count and one that does not; starting programs while a line is being typed and while another program has the console; and the console without a desktop, without its list, and with programs in its place that break the rules or never end | Same |
 | Loader rejection | Truncated and invalid kernels | Same |
 | Reproducibility | Two builds in different directories give identical images | `tools/ynot.py repro` |
 
@@ -49,9 +50,12 @@ The display was checked by thirteen breakages: parts, picture sizes and memory s
 
 The mouse was checked by eighteen breakages: six of the driver (direction, dropping when full, clicks that move, the interrupt, waking, and bytes that go to the keyboard), eight of the service (a pointer on the text screen, one that leaves a trail, pictures that go or come without the pointer being told, two kinds of wrong questions, the wrong picture, and a channel that stays open), and four of the rules in `user/display`. Three are noticed only by the unit tests. The first version missed the pointer on the text screen, and now writes new text after moving the mouse.
 
+Windows were checked by twenty-four breakages: titles, sizes and places (four), which window is in front and hears the keys (eight), moving (two), the title and the cross (four), a closed window that stays on the screen, events in the wrong order, and four of the console, which shares its window with the programs it started. Two are noticed only by the unit tests. The first version missed two. A new picture could bring a window that was behind another to the front, and `exit` could leave programs running. The windows test now changes a picture behind another, and the console test ends while a program runs that never stops by itself.
+
+The desktop was checked by seventeen breakages: eight of the background (a second one, a right that does not come back, sizes, the pointer, clicks that belong to windows, and drawing), four of the desktop itself (a click that ends elsewhere, starting too early, tiles that do not change, and a wallpaper in the wrong place), and five of how the console and `init` deal with it. The tests noticed each.
+
 ## Not covered yet
 
-- Breaking the code for windows on purpose, as was done for the parts above, to see whether the tests notice.
 - Screens whose pixels are stored red first. QEMU only offers blue first.
 - Drivers and speed of real graphics cards.
 

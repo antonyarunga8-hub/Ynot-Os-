@@ -11,17 +11,15 @@ A milestone is complete only when it meets the [definition of done](../CONTRIBUT
 | M2 Kernel foundations | Memory and exception tests pass reliably | Merged, working in QEMU. **Open:** tag |
 | M3 Processes | Isolated tasks run and communicate | Merged, working in QEMU: threads, isolated programs, system calls and channels. **Open:** tag |
 | M4 System services | Services run on virtual hardware | Merged, working in QEMU: keyboard, read-only disk and network drivers, isolated file and network services, programs loaded from disk, and a text console. **Open:** tag. See the [review](REVIEWS/M04.md) |
-| M5 Graphics and desktop | Interactive desktop | Started: several programs run in windows, with the mouse and the keyboard |
+| M5 Graphics and desktop | Interactive desktop | Implemented, working in QEMU: a desktop that starts programs with the mouse, and windows. **Open:** review and tag |
 | M6 Application ecosystem | Independently built applications install and run | Not started |
 | M7 Universal architecture | ARM64 build and adaptive interface | Not started |
 | M8 Security and ecosystem | Security review and end-to-end tests | Not started |
 | M9 Public release | Reproducible release with verified claims | Not started |
 
-## Next: the rest of M5
+## Next: writable storage
 
-**A desktop**: a background, and starting programs with the mouse.
-
-Writable storage needs its own [decision](DECISIONS/0011-read-only-volumes.md#consequences), and is recommended before M6.
+It needs its own [decision](DECISIONS/0011-read-only-volumes.md#consequences), and is recommended before M6, because applications cannot be installed or save anything without it. A review of M5, as for [M4](REVIEWS/M04.md), comes first.
 
 Before the first test on physical hardware, the direct map must stop covering device and reserved memory. See the limitations in the [kernel design](KERNEL_DESIGN.md#known-limitations).
 

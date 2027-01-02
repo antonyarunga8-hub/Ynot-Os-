@@ -59,7 +59,7 @@ Do not set small text in orange on white, or in either pale color on white. Thei
 | 32 pixels and less | `symbol/ynot-os-symbol-small.svg`, `icon/ynot-os-icon-small.svg`, `icon/favicon.ico` |
 | Applications | `icon/` |
 | Starting the system | `splash/`. **Not used by the system yet** |
-| Desktop background | `wallpaper/`. **Not used by the system yet** |
+| Desktop background | `wallpaper/`. The system draws it from the same coordinates |
 | Link previews on GitHub | `social/ynot-os-social-preview.png` |
 
 SVG files are the master copies. PNG files are for places that cannot show SVG. JPEG files are only for presentations: they have no transparency and blur sharp edges.

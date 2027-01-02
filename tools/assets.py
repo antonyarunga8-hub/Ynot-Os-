@@ -41,6 +41,7 @@ CAPTURES = [
     ("graphics/ynot-os-first-picture", "M05_DISPLAY", "A program draws the Mandelbrot set"),
     ("graphics/ynot-os-mouse-and-paint", "M05_MOUSE", "Painting with the mouse"),
     ("graphics/ynot-os-windows", "M05_WINDOWS", "Three programs in windows"),
+    ("graphics/ynot-os-desktop", "M05_DESKTOP", "The desktop, and programs that were started with the mouse"),
     ("kernel/ynot-os-crash-report", "M05_CRASH_REPORT",
      "The crash report after a deliberate read of address zero in the kernel"),
     ("security/ynot-os-isolation-test", "M05_ISOLATION_TEST",

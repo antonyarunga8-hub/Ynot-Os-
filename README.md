@@ -13,11 +13,11 @@
   <a href="https://github.com/antonyarunga8-hub/Ynot-Os-/actions/workflows/ci.yml"><img src="https://github.com/antonyarunga8-hub/Ynot-Os-/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
 </p>
 
-> **Early prototype.** It runs in the QEMU emulator and has never been run on physical hardware. It has no writable storage and no desktop yet. Do not use it to protect anything.
+> **Early prototype.** It runs in the QEMU emulator and has never been run on physical hardware. It has no writable storage yet. Do not use it to protect anything.
 
-![The console, a picture of the Mandelbrot set and a paint program in windows on Ynot OS, captured from QEMU](docs/SNAPSHOTS/M05_WINDOWS/screen.png)
+![The desktop of Ynot OS with two tiles, the console, a picture of the Mandelbrot set and a paint program, captured from QEMU](docs/SNAPSHOTS/M05_DESKTOP/screen.png)
 
-*A real capture of the running system. [How it was made](docs/SNAPSHOTS/M05_WINDOWS/README.md), and [more captures](assets/system-snapshots/README.md).*
+*A real capture of the running system. [How it was made](docs/SNAPSHOTS/M05_DESKTOP/README.md), and [more captures](assets/system-snapshots/README.md).*
 
 ## Vision
 
@@ -46,7 +46,7 @@ One family of operating systems for desktops, laptops, tablets and phones, with 
 | File service on a read-only volume, programs loaded from it | Implemented |
 | Network: DHCP, ping, UDP | Implemented |
 | Console, and programs in windows | Implemented |
-| Desktop: background, starting programs with the mouse | Next |
+| Desktop: background, starting programs with the mouse | Implemented |
 | Writable storage, TCP, applications and packages | Planned |
 | ARM64, tablets and phones | Planned |
 | Signed updates, verified boot, encryption | Planned |

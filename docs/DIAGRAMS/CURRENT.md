@@ -11,7 +11,7 @@ Everything with a solid border is implemented and tested in QEMU. Dashed parts a
 7. [Drivers](#7-drivers)
 8. [Files](#8-files)
 9. [Network](#9-network)
-10. [Windows](#10-windows)
+10. [Windows and the desktop](#10-windows-and-the-desktop)
 
 ## 1. The whole system
 
@@ -21,7 +21,7 @@ flowchart TB
     subgraph programs["Programs, each isolated"]
         console[Console]
         paint[Paint, mandelbrot,<br>primes, echo]
-        desktop[Desktop]:::planned
+        desktop[Desktop]
         apps[Installed applications]:::planned
     end
     subgraph services["Services, each isolated"]
@@ -228,7 +228,7 @@ flowchart TB
 
 No TCP, names, IPv6 or encryption.
 
-## 10. Windows
+## 10. Windows and the desktop
 
 ```mermaid
 flowchart LR
@@ -237,6 +237,8 @@ flowchart LR
     program <-->|"show, and next event"| service["Display service<br>draws frames, titles and the pointer"]
     service -->|whole screen| whole[("Shared memory")] --> driver[Display driver] --> screen[Framebuffer]
     input[Mouse and keyboard] --> service
+    desktop[Desktop] -->|background| service
+    desktop -->|name of a program| console[Console] -->|starts| program
 ```
 
-Keys go to the window in front. Programs hear of the mouse only on their own picture ([ADR 0020](../DECISIONS/0020-windows.md)).
+Keys go to the window in front. Programs hear of the mouse only on their own picture ([ADR 0020](../DECISIONS/0020-windows.md)). The desktop cannot start anything itself ([ADR 0021](../DECISIONS/0021-desktop.md)).

@@ -221,6 +221,23 @@
     "sha256": "44db366765e36382b30538c390e9a9028dd294b4a93cfa6acaf39e0c54e7d069"
   },
   {
+    "file": "graphics/ynot-os-desktop.jpg",
+    "shows": "The desktop, and programs that were started with the mouse",
+    "captured": "2027-01-02T05:45:51+00:00",
+    "commit": "52db4dd0017a851a60911eb81724a802c170a1ff",
+    "build": {
+      "kernel_sha256": "ecea8a8c9a12bb0d1cb9d59a41aa64423e4ae45a04df667c9d4ee5bf5d52eae9",
+      "configuration": "release"
+    },
+    "architecture": "x86-64",
+    "environment": "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "hardware": "emulated",
+    "verification": "captured from the running system by tools/ynot.py snapshot",
+    "original": "docs/SNAPSHOTS/M05_DESKTOP/screen.png",
+    "original_sha256": "717d45f14e6e421d4a71446a844bea52b9b1878dec232853405b2bc74562d0b9",
+    "sha256": "02e6b8c2f8dc0bac42030b05cd660fe713c0daf3123e018b583cd4a1d36218c6"
+  },
+  {
     "file": "kernel/ynot-os-crash-report.jpg",
     "shows": "The crash report after a deliberate read of address zero in the kernel",
     "captured": "2027-01-01T15:30:38+00:00",

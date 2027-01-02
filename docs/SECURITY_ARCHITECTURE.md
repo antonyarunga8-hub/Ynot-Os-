@@ -69,7 +69,7 @@ A test image uses the display driver and the release display service well and ba
 
 A second test image does the same for the mouse. A program must hear nothing of what happens on the pictures of others, including a drag that crosses its own. Programs that ask for events in a wrong way lose that channel, and one that never asks holds nobody up.
 
-A third is about windows. Titles that cannot be read are refused. Keys reach only the window in front, a program that hides its picture and shows another does not get the keyboard back, and the frame stays on the screen however far a window is dragged. A window closes without the help of its program, but not if the button is let go somewhere else.
+A third is about windows. Titles that cannot be read are refused. Keys reach only the window in front, a program that hides its picture and shows another does not get the keyboard back, and the frame stays on the screen however far a window is dragged. A window closes without the help of its program, but not if the button is let go somewhere else. Nobody else can become the background while there is one, and it neither hears keys nor covers a window.
 
 ## What is not enforced
 
