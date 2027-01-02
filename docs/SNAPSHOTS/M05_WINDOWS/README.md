@@ -16,4 +16,6 @@ The report includes three runs that failed before the same test passed. One test
 
 An attempt at the full set was stopped after 15 tests, because the computer had run out of memory: 13 had passed, one had reached its time limit, and in one the emulator had crashed. Those two have not been repeated.
 
+After the merge, on 2 January 2027, CI ran the full set for the first time: [80 of 81 tests passed](https://github.com/antonyarunga8-hub/Ynot-Os-/actions/runs/53248300099). "painting with the mouse" failed because of the test itself. It left the pointer on the line of the console that it then read. The test was corrected, and passes.
+
 The commit in the metadata is the one that was built. Later commits changed only tests and evidence.
